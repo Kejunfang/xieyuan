@@ -7,13 +7,25 @@ html, body {
 [hidden] { display: none !important; }
 #screen { display: block; width: 100vw; height: 100vh; height: 100dvh; }
 
-#hud { position: fixed; inset: max(10px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) auto max(12px, env(safe-area-inset-left)); display: flex; gap: 8px; align-items: flex-start; pointer-events: none; font-size: 14px; }
-#hud div { background: rgba(20, 18, 28, .82); border-radius: 8px; padding: 6px 10px; }
-#heart { margin-left: auto; color: #ff9bb3; }
+#hud { position: fixed; inset: max(10px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) auto auto; display: flex; gap: 8px; align-items: flex-start; font-size: 14px; pointer-events: none; }
+#cal { background: rgba(20, 18, 28, .86); border-radius: 10px; border-left: 4px solid #4d7cc1; padding: 6px 12px; min-width: 190px; }
+#cal.weekend { border-left-color: #ff8fa3; }
+#calTop { display: flex; align-items: baseline; gap: 8px; }
+#week { font-size: 22px; font-weight: 800; letter-spacing: .05em; }
+#slotName { font-size: 15px; color: #ffd166; font-weight: 700; }
+#dots { margin-left: auto; display: flex; gap: 4px; align-self: center; }
+#dots i { width: 8px; height: 8px; border-radius: 50%; background: rgba(255,255,255,.25); }
+#dots i.on { background: #ffd166; box-shadow: 0 0 6px #ffd166; }
+#calBottom { display: flex; justify-content: space-between; gap: 12px; margin-top: 2px; font-size: 13px; color: #cfc8e6; }
+#menu { pointer-events: auto; border: 0; border-radius: 10px; padding: 8px 12px; font-size: 14px; background: rgba(20, 18, 28, .86); color: #fff; cursor: pointer; }
+#menu kbd { font: inherit; font-size: 11px; opacity: .6; border: 1px solid currentColor; border-radius: 4px; padding: 0 4px; margin-left: 2px; }
+
+#mini { position: fixed; right: max(12px, env(safe-area-inset-right)); bottom: 12px; width: 168px; height: 122px; border-radius: 10px; background: rgba(20, 18, 28, .86); border: 2px solid #6d5f8f; cursor: pointer; }
+@media (max-height: 460px) { #mini { width: 128px; height: 94px; } }
 
 #stick { position: fixed; left: max(24px, env(safe-area-inset-left)); bottom: 24px; width: 120px; height: 120px; border-radius: 50%; background: rgba(255,255,255,.14); border: 2px solid rgba(255,255,255,.3); }
 #knob { position: absolute; left: 36px; top: 36px; width: 44px; height: 44px; border-radius: 50%; background: rgba(255,255,255,.65); }
-#act { position: fixed; right: max(24px, env(safe-area-inset-right)); bottom: 40px; min-width: 84px; height: 60px; padding: 0 18px; border-radius: 30px; border: 0; background: #ffd166; color: #2a2238; font-size: 17px; font-weight: 700; }
+#act { position: fixed; right: calc(max(12px, env(safe-area-inset-right)) + 190px); bottom: 40px; min-width: 84px; height: 60px; padding: 0 18px; border-radius: 30px; border: 0; background: #ffd166; color: #2a2238; font-size: 17px; font-weight: 700; }
 
 #dialog { position: fixed; left: 50%; bottom: max(10px, env(safe-area-inset-bottom)); transform: translateX(-50%); width: min(680px, 94vw); max-height: 85dvh; overflow-y: auto; background: rgba(20, 18, 28, .95); border: 2px solid #6d5f8f; border-radius: 12px; padding: 12px 16px; cursor: pointer; }
 #speaker { color: #ffd166; font-weight: 700; font-size: 14px; min-height: 1em; }
@@ -28,3 +40,46 @@ html, body {
 
 #rotate { display: none; position: fixed; inset: 0; background: #14121c; align-items: center; justify-content: center; font-size: 20px; }
 @media (orientation: portrait) and (pointer: coarse) { #rotate { display: flex; } }
+
+@media (max-height: 460px) { #act { right: calc(max(12px, env(safe-area-inset-right)) + 150px); } }
+
+/* ---------- 时段横幅 ---------- */
+#banner { position: fixed; inset: 0; display: flex; align-items: center; background: rgba(10, 8, 20, 0); cursor: pointer; z-index: 20; }
+#banner.show { animation: bannerBg 1.4s ease both; }
+#bannerBar { width: 100%; padding: 18px 8vw; background: linear-gradient(100deg, #1d2a52 0%, #3b57a3 70%, #3b57a3 100%); border-block: 3px solid #ffd166; transform: translateX(-110%) skewX(-12deg); }
+#banner.show #bannerBar { animation: bannerBar 1.4s cubic-bezier(.2, .8, .2, 1) both; }
+#bannerTop { font-size: 15px; color: #cfd8ff; letter-spacing: .15em; }
+#bannerMain { font-size: 40px; font-weight: 800; letter-spacing: .1em; margin-top: 2px; }
+@keyframes bannerBg { 0% { background: rgba(10,8,20,0); } 15%, 80% { background: rgba(10,8,20,.55); } 100% { background: rgba(10,8,20,0); } }
+@keyframes bannerBar { 0% { transform: translateX(-110%) skewX(-12deg); } 22% { transform: translateX(0) skewX(-12deg); } 80% { transform: translateX(0) skewX(-12deg); opacity: 1; } 100% { transform: translateX(110%) skewX(-12deg); opacity: 0; } }
+
+/* ---------- 大地图 ---------- */
+#atlas { position: fixed; inset: 0; display: flex; background: rgba(10, 8, 20, .88); z-index: 15; animation: fadeIn .2s ease both; }
+#atlasMap { flex: 1; display: flex; flex-direction: column; padding: max(14px, env(safe-area-inset-top)) 12px 14px max(18px, env(safe-area-inset-left)); min-width: 0; }
+#atlasHead { display: flex; align-items: baseline; gap: 14px; }
+#atlasTitle { font-size: 30px; font-weight: 800; letter-spacing: .08em; }
+#atlasInfo { color: #ffd166; font-size: 15px; font-weight: 700; }
+#atlasCanvas { flex: 1; width: 100%; min-height: 0; margin-top: 8px; border-radius: 12px; background: rgba(255,255,255,.05); }
+#atlasSide { width: min(340px, 42vw); display: flex; flex-direction: column; padding: max(14px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) 14px 6px; animation: slideIn .32s cubic-bezier(.2, .8, .2, 1) both; }
+#atlasHint { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; color: #a79fc4; margin-bottom: 8px; }
+#atlasClose { flex: none; border: 1px solid #6d5f8f; background: #2d2742; color: #fff; border-radius: 8px; padding: 6px 12px; font-size: 14px; cursor: pointer; }
+#atlasClose kbd { font: inherit; font-size: 11px; opacity: .6; border: 1px solid currentColor; border-radius: 4px; padding: 0 4px; margin-left: 2px; }
+#atlasList { display: flex; flex-direction: column; gap: 6px; overflow-y: auto; }
+#atlas .row { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; padding: 9px 12px 9px 16px; background: #2d2742; border-radius: 4px 10px 10px 4px; cursor: pointer; overflow: hidden; transform: skewX(-6deg); animation: rowIn .3s ease both; animation-delay: calc(var(--i) * 45ms + 120ms); }
+#atlas .row > * { transform: skewX(6deg); }
+#atlas .row::before { content: ''; position: absolute; inset: 0 auto 0 0; width: 5px; background: #6d5f8f; transition: width .18s ease, background .18s ease; z-index: 0; }
+#atlas .row.sel { background: #3b57a3; }
+#atlas .row.sel::before { width: 100%; background: linear-gradient(90deg, #ffd166, #ffb347); opacity: .95; }
+#atlas .row.sel .name { color: #2a2238; }
+#atlas .name { position: relative; font-size: 17px; font-weight: 700; margin-right: 4px; }
+#atlas .chip { position: relative; font-size: 12px; padding: 1px 8px; border-radius: 999px; background: var(--c); color: #1c1830; font-weight: 700; border: 1px solid rgba(255,255,255,.8); }
+#atlas .here { position: relative; margin-left: auto; font-size: 11px; color: #a79fc4; }
+#atlas .row.sel .here { color: #2a2238; }
+@keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+@keyframes slideIn { from { transform: translateX(60px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes rowIn { from { opacity: 0; translate: 40px 0; } to { opacity: 1; translate: 0 0; } }
+
+/* 换地图时划过屏幕的斜向色块 */
+#wipe { position: fixed; inset: -10% -30%; background: linear-gradient(100deg, #ffd166 0 8%, #1d2a52 8% 100%); transform: translateX(-120%) skewX(-14deg); pointer-events: none; z-index: 30; }
+#wipe.go { animation: wipe .7s cubic-bezier(.6, 0, .3, 1) both; }
+@keyframes wipe { 0% { transform: translateX(-120%) skewX(-14deg); } 45%, 55% { transform: translateX(0) skewX(-14deg); } 100% { transform: translateX(120%) skewX(-14deg); } }

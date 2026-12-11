@@ -1,51 +1,134 @@
 const $ = (id) => document.getElementById(id);
 const canvas = $('screen');
 const ctx = canvas.getContext('2d');
-const SAVE_KEY = 'graduation30.save';
+const SAVE_KEY = 'graduation30.save2'; // 改了存档结构就换一个名字，旧存档不会读错
 const SPEED = 4.2; // 格/秒
 const LOOKS = {
   me: { shirt: '#4d7cc1', hair: '#2b2030' },
   xiaoman: { shirt: '#f2849e', hair: '#5a3526' },
   zhouye: { shirt: '#67b26f', hair: '#1f1a14' },
+  tingyu: { shirt: '#9a8cc9', hair: '#222a3a' },
+  dazhuang: { shirt: '#e0883a', hair: '#1a1a1a' },
+  suwan: { shirt: '#4cb5b0', hair: '#7a3b2e' },
 };
-const COMPANIONS = { xiaoman: ['xiaoman'], zhouye: ['zhouye'], both: ['xiaoman', 'zhouye'], alone: [] };
 
 let state;          // 会被存档的部分
-let map, player, others = [], trail = [];
+let map, player, others = [];
 let busy = true;    // 对话或过场中，角色不能动
 const keys = new Set();
 const stick = { x: 0, y: 0, id: null };
 
-const newState = () => ({ day: 0, phase: 'school', heart: 0, gain: 0, company: null, talked: [], seen: false });
+const newState = () => ({
+  day: 0, slot: 0, loc: 'classroom',
+  rel: { xiaoman: 0, zhouye: 0, tingyu: 0, dazhuang: 0, suwan: 0 }, // 和每个人相处的次数
+  love: { me: 0, zhou: 0 }, // 隐藏：小满对你、小满对周野
+  flags: [], done: [],
+  pending: null, // 随机事件触发了但还没播完，读档后接着播
+});
+const leftDays = () => 30 - state.day;
+const timeCtx = () => ({ weekday: state.day % 7, slot: state.slot, left: leftDays() });
+const placeOpen = (mapName) => PLACES.find((p) => p.map === mapName).open(timeCtx());
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const save = () => localStorage.setItem(SAVE_KEY, JSON.stringify(state));
 function load() {
   try { return JSON.parse(localStorage.getItem(SAVE_KEY)); } catch { return null; }
 }
 
+// ---------- 事件 ----------
+function available(ev, mapName) {
+  const left = leftDays();
+  return !state.done.includes(ev.id)
+    && ev.map === mapName && ev.slots.includes(state.slot)
+    && left <= ev.from && left >= ev.to
+    && (!ev.after || state.done.includes(ev.after))
+    && Object.entries(ev.rel || {}).every(([who, n]) => state.rel[who] >= n)
+    && (!ev.flag || state.flags.includes(ev.flag));
+}
+
+function apply(step) {
+  if (step.love) state.love[step.love[0]] += step.love[1];
+  if (step.flag && !state.flags.includes(step.flag)) state.flags.push(step.flag);
+}
+
+// 事件播完才存档，中途关掉网页就从事件开头重来
+async function runEvent(ev) {
+  const spendsSlot = !ev.auto && !ev.free;
+  await scene(ev.script, spendsSlot);
+  state.done.push(ev.id);
+  state.pending = null;
+  (ev.gain || []).forEach((who) => { state.rel[who] += 1; });
+  save();
+  if (spendsSlot) await endSlot();
+  else refresh();
+}
+
+async function runAutos() {
+  for (const ev of EVENTS.filter((e) => e.auto && available(e, state.loc))) await runEvent(ev);
+}
+
+// 时段开始时，按概率撞上一个随机事件：主角被送到事件发生的地方，播完这个时段就用掉了。
+// 返回 true 表示事件已经接管（连同后面的时段推进）。
+async function rollRandomEvent() {
+  if (leftDays() === 30) return false; // 第一天是教学
+  const pool = EVENTS.filter((e) => e.random && placeOpen(e.map) && available(e, e.map));
+  if (!pool.length || Math.random() >= RANDOM_CHANCE) return false;
+  const ev = pool[Math.floor(Math.random() * pool.length)];
+  state.pending = ev.id;
+  enter(ev.map);
+  save();
+  await runEvent(ev);
+  return true;
+}
+
 // ---------- 场景 ----------
-function enter(name) {
+function enter(name, from) {
   map = MAPS[name];
-  player = { who: 'me', ...map.spawn };
-  others = Object.entries(map.people).map(([who, p]) => ({ who, ...p }));
-  if (state.phase === 'mall') {
-    others = COMPANIONS[state.company].map((who, i) => ({ who, x: player.x - 1 - i, y: player.y, follow: true }));
+  state.loc = name;
+  player = { who: 'me', ...((from && map.from && map.from[from]) || map.spawn) };
+  refresh();
+}
+
+// 这个时段谁在哪。一个人同一时刻只出现在一处，按事件的先后顺序先到先得。
+// 返回 { 地图名: [{ who, ev, x, y }] }，小地图、大地图、场景里的人都用它。
+function placement() {
+  const byMap = {};
+  const used = new Set();
+  const put = (mapName, ev, who) => {
+    const m = MAPS[mapName];
+    const at = (ev && ev.spots && ev.spots[who]) || (m.spots && m.spots[who]) || { x: m.w / 2, y: m.h / 2 };
+    used.add(who);
+    (byMap[mapName] ||= []).push({ who, ev, ...at });
+  };
+  const byCastSize = [...EVENTS].sort((a, b) => (b.cast ? b.cast.length : 0) - (a.cast ? a.cast.length : 0)); // 稳定排序，同样人数保持原顺序
+  for (const ev of byCastSize) {
+    if (ev.auto || !ev.cast || !placeOpen(ev.map) || !available(ev, ev.map)) continue;
+    if (ev.cast.some((who) => used.has(who))) continue;
+    for (const who of ev.cast) put(ev.map, ev, who);
   }
-  trail = [];
+  const ctxNow = timeCtx();
+  if (ctxNow.weekday < 5 && ctxNow.slot === 0) {
+    for (const [who, home] of Object.entries(DAY_HOME)) if (!used.has(who)) put(home, null, who);
+  }
+  return byMap;
+}
+
+let placed = {};
+const peopleAt = (mapName) => placed[mapName] || [];
+
+function refresh() {
+  placed = placement();
+  others = peopleAt(state.loc);
   updateHud();
 }
 
 function updateHud() {
-  const day = DAYS[state.day];
-  $('day').textContent = `距离毕业 ${day.left} 天 · ${map.name}`;
-  $('heart').textContent = `♥ 心动值 ${state.heart}`;
-  const spot = MAPS.mall.objects.find((o) => o.id === day.spot).label;
-  let goal;
-  if (state.phase === 'mall') goal = state.seen ? '想回家时走到出口' : `去${spot}看看`;
-  else {
-    const rest = ['zhouye', 'xiaoman'].filter((w) => !state.talked.includes(w));
-    goal = rest.length ? `和${rest.map((w) => NAMES[w]).join('、')}说说话` : '放学了，去门口';
-  }
-  $('goal').textContent = goal;
+  const c = timeCtx();
+  $('week').textContent = WEEK[c.weekday];
+  $('slotName').textContent = SLOT_NAMES[c.slot];
+  $('where').textContent = map.name;
+  $('countdown').textContent = `距离毕业 ${c.left} 天`;
+  [...$('dots').children].forEach((dot, i) => dot.classList.toggle('on', i === c.slot));
+  $('cal').classList.toggle('weekend', c.weekday >= 5);
 }
 
 // ---------- 对话 ----------
@@ -73,30 +156,25 @@ function showLine(who, text, options) {
 }
 let advance = null;
 
-function addHeart(n) {
-  state.heart += n;
-  state.gain += n;
-  updateHud();
-}
-
 async function play(script) {
   for (const step of script) {
     if (Array.isArray(step)) await showLine(step[0], step[1]);
     else if (step.choose) {
       const picked = await showLine('', '要怎么做？', step.choose);
-      if (picked.heart) addHeart(picked.heart);
-      await play(picked.then);
-    } else if (step.heart) addHeart(step.heart);
+      apply(picked);
+      await play(picked.then || []);
+    } else apply(step);
   }
 }
 
-async function scene(script) {
+// keepBusy：播完后紧接着还有过场，不要让角色在中间动起来
+async function scene(script, keepBusy) {
   busy = true;
   stick.x = stick.y = 0;
   keys.clear();
   await play(script);
   $('dialog').hidden = true;
-  busy = false;
+  busy = keepBusy || false;
 }
 
 // ---------- 过场卡片 ----------
@@ -117,36 +195,78 @@ function card(title, lines, buttons) {
   });
 }
 
-async function startDay() {
-  Object.assign(state, { phase: 'school', gain: 0, company: null, talked: [], seen: false });
-  save();
-  enter('classroom');
-  await card(`距离毕业 ${DAYS[state.day].left} 天`, [], [['继续', 1]]);
-  await scene(DAYS[state.day].intro);
+// ---------- 时间 ----------
+// 切换时段时从左边划过的横幅，约 1.4 秒自动消失，点一下可以跳过。
+function banner() {
+  const el = $('banner');
+  $('bannerTop').textContent = `距离毕业 ${leftDays()} 天`;
+  $('bannerMain').textContent = `${WEEK[state.day % 7]} · ${SLOT_NAMES[state.slot]}`;
+  el.hidden = false;
+  el.classList.remove('show');
+  void el.offsetWidth; // 重新触发动画
+  el.classList.add('show');
+  return new Promise((resolve) => {
+    let finished = false;
+    const finish = () => { if (finished) return; finished = true; el.hidden = true; el.onclick = null; resolve(); };
+    el.onclick = finish;
+    setTimeout(finish, 1400);
+  });
 }
 
-async function leaveSchool() {
+// 每天三个时段：早上、下午、晚上。每个时段开始时主角回到默认位置（上学日在学校，晚上在家；周末见 defaultPlace）。
+// 做完一件事，这个时段就过去了；也可以手动结束。
+async function startSlot() {
   busy = true;
-  const company = await card('放学了', ['今天和谁去商场？'], [
-    [`叫上${NAMES.xiaoman}`, 'xiaoman'],
-    [`叫上${NAMES.zhouye}`, 'zhouye'],
-    ['三个人一起', 'both'],
-    ['自己去', 'alone'],
-  ]);
-  Object.assign(state, { phase: 'mall', company });
+  stick.x = stick.y = 0;
+  keys.clear();
+  enter(defaultPlace(state.day % 7, state.slot));
   save();
-  enter('mall');
+  $('hud').hidden = true;
+  await banner();
+  $('hud').hidden = false;
+  const hasFixedStory = EVENTS.some((e) => e.auto && available(e, e.map)); // 要在播放之前看，播完就算"已完成"了
+  await runAutos();
+  if (!hasFixedStory && await rollRandomEvent()) return;
   busy = false;
 }
 
-async function goHome() {
-  const lines = [state.gain ? `心动值 +${state.gain}` : '心动值没有变化'];
-  await card('回家了', lines, [['睡觉', 1]]);
-  state.day += 1;
-  if (state.day < DAYS.length) return startDay();
+async function endSlot() {
+  busy = true;
+  stick.x = stick.y = 0;
+  keys.clear();
+  state.slot += 1;
+  if (state.slot > 2) {
+    state.day += 1;
+    state.slot = 0;
+    if (state.day >= DEMO_DAYS) return finish();
+  }
+  save();
+  return startSlot();
+}
+
+async function finish() {
   localStorage.removeItem(SAVE_KEY);
-  await card('试玩版结束', ['剩下的 27 天，还在写。', `最终心动值 ${state.heart}`], [['回到标题', 1]]);
+  const met = Object.entries(state.rel).filter(([, n]) => n > 0).map(([who, n]) => `${NAMES[who]} ${n} 次`);
+  await card('试玩版结束', [
+    `剩下的 ${30 - DEMO_DAYS} 天，还在写。`,
+    `你和这些人相处过：${met.length ? met.join('、') : '谁也没有'}`,
+    // 隐藏数值会剧透，只在网址后面加 ?debug 才显示
+    ...(typeof location !== 'undefined' && /[?&]debug\b/.test(location.search)
+      ? [`（调试：小满对你 ${state.love.me}，小满对周野 ${state.love.zhou}）`] : []),
+  ], [['回到标题', 1]]);
   title();
+}
+
+async function menu() {
+  if (busy) return;
+  busy = true;
+  stick.x = stick.y = 0;
+  keys.clear();
+  const endLabel = ['结束早上', '结束下午', '睡觉（结束这一天）'][state.slot];
+  const picked = await showLine('', '要结束这个时段吗？', [{ text: endLabel, end: true }, { text: '继续逛逛' }]);
+  $('dialog').hidden = true;
+  if (picked.end) await endSlot();
+  else busy = false;
 }
 
 async function title() {
@@ -154,11 +274,14 @@ async function title() {
   const old = load();
   enter('classroom');
   const buttons = [['开始游戏', false]];
-  if (old && DAYS[old.day]) buttons.unshift(['继续上次', true]);
+  if (old && old.day < DEMO_DAYS) buttons.unshift(['继续上次', true]);
   const resume = await card('毕业前三十天', ['试玩版'], buttons);
-  if (!resume) return startDay();
+  if (!resume) return startSlot();
   state = old;
-  enter(state.phase === 'mall' ? 'mall' : 'classroom');
+  enter(state.loc);
+  const pending = state.pending && EVENTS.find((e) => e.id === state.pending);
+  if (pending) return runEvent(pending);
+  await runAutos();
   busy = false;
 }
 
@@ -170,10 +293,7 @@ function distanceTo(o) {
 }
 
 function nearest() {
-  const targets = [
-    ...others.filter((o) => !o.follow),
-    ...map.objects.filter((o) => o.id),
-  ];
+  const targets = [...others, ...map.objects.filter((o) => o.id)];
   let best = null, bestDistance = 0.9;
   for (const t of targets) {
     const d = distanceTo(t);
@@ -182,30 +302,38 @@ function nearest() {
   return best;
 }
 
+async function go(to) {
+  if (!placeOpen(to)) return scene([['', to === 'mall' ? '商场已经打烊了。' : '现在去不了。']]);
+  enter(to, state.loc);
+  save();
+}
+
+// 自己房间里的两个固定动作
+const ACTIONS = {
+  async bed() {
+    if (state.slot !== 2) return scene([['', '还不到睡觉的时候。']]);
+    await scene([['', '你躺下了。']], true);
+    await endSlot();
+  },
+  async study() {
+    await scene([['', '你坐下来做了一阵子题。']], true);
+    await endSlot();
+  },
+};
+
 async function interact() {
   const target = nearest();
   if (!target) return;
-  const day = DAYS[state.day];
-
+  if (target.to) return go(target.to);
   if (target.who) {
-    const again = state.talked.includes(target.who);
-    await scene(again ? [[target.who, target.who === 'zhouye' ? '还不去？等我替你去啊。' : '卷子！别忘了。']] : day[target.who]);
-    if (!again) { state.talked.push(target.who); save(); updateHud(); }
-  } else if (target.id === 'door') {
-    if (state.talked.length < 2) await scene([['', '还没和他们说上话，再待一会儿。']]);
-    else await leaveSchool();
-  } else if (target.id === 'exit') {
-    if (!state.seen) await scene([['', '来都来了，再逛逛。']]);
-    else await goHome();
-  } else if (state.phase === 'mall' && target.id === day.spot && !state.seen) {
-    // 事件播完才存档，中途关掉网页就从事件开头重来
-    await scene(day.outing[state.company]);
-    state.seen = true;
-    save();
-    updateHud();
-  } else if (FLAVOR[target.id]) {
-    await scene(FLAVOR[target.id]);
+    if (target.ev) return runEvent(target.ev);
+    const lines = CHAT[target.who];
+    return scene([[target.who, lines[state.day % lines.length]]]);
   }
+  const ev = EVENTS.find((e) => !e.auto && !e.random && e.obj === target.id && available(e, state.loc));
+  if (ev) return runEvent(ev);
+  if (ACTIONS[target.id]) return ACTIONS[target.id]();
+  if (FLAVOR[target.id]) await scene(FLAVOR[target.id]);
 }
 
 // ---------- 移动 ----------
@@ -225,19 +353,8 @@ function update(dt) {
   const length = Math.hypot(dx, dy);
   if (length < 0.15) return;
   const step = (SPEED * dt) / Math.max(length, 1);
-  const before = { x: player.x, y: player.y };
   if (!blocked(player.x + dx * step, player.y)) player.x += dx * step;
   if (!blocked(player.x, player.y + dy * step)) player.y += dy * step;
-  if (player.x === before.x && player.y === before.y) return;
-
-  // 按走过的距离记脚印（每 0.1 格一个），跟随间距才不受帧率影响
-  if (trail.length && Math.hypot(before.x - trail[0].x, before.y - trail[0].y) < 0.1) return;
-  trail.unshift(before);
-  trail.length = Math.min(trail.length, 40);
-  others.filter((o) => o.follow).forEach((o, i) => {
-    const point = trail[(i + 1) * 16];
-    if (point) Object.assign(o, point);
-  });
 }
 
 // ---------- 绘制 ----------
@@ -285,7 +402,7 @@ function drawPerson(p, T) {
   rect(x - 4 * u, y - 11 * u, 8 * u, 7 * u, look.shirt);
   rect(x - 5 * u, y - 20 * u, 10 * u, 10 * u, '#f3c9a5');
   rect(x - 5 * u, y - 21 * u, 10 * u, 4 * u, look.hair);
-  if (p.who === 'xiaoman') {
+  if (p.who === 'xiaoman' || p.who === 'tingyu') {
     rect(x - 6 * u, y - 19 * u, 2 * u, 10 * u, look.hair);
     rect(x + 4 * u, y - 19 * u, 2 * u, 10 * u, look.hair);
   }
@@ -334,25 +451,175 @@ function draw() {
   ctx.restore();
 
   $('act').hidden = !target;
-  if (target) $('act').textContent = target.who ? '说话' : '查看';
+  if (target) $('act').textContent = target.who ? '说话' : target.to ? '进入' : '查看';
+  // 对话和过场时小地图让位；大地图打开时它被盖住，不用画
+  $('mini').hidden = $('hud').hidden || !$('dialog').hidden || atlasOpen;
+  if (!$('mini').hidden) drawMini($('mini'), state.loc, false);
+  if (atlasOpen) drawMini($('atlasCanvas'), atlasPlaces[atlasSel].map, true);
   $('stick').hidden = busy || !matchMedia('(pointer: coarse)').matches;
+}
+
+// ---------- 小地图和大地图 ----------
+// 画一张地图的平面图：物件、出口、人物，以及（如果主角在这张图里）主角。
+function drawMini(cv, mapName, big) {
+  const m = MAPS[mapName];
+  const g = cv.getContext('2d');
+  const ratio = window.devicePixelRatio || 1;
+  const W = cv.clientWidth, H = cv.clientHeight;
+  if (cv.width !== Math.round(W * ratio) || cv.height !== Math.round(H * ratio)) {
+    cv.width = Math.round(W * ratio);
+    cv.height = Math.round(H * ratio);
+  }
+  g.setTransform(ratio, 0, 0, ratio, 0, 0);
+  g.clearRect(0, 0, W, H);
+  const pad = big ? 24 : 8;
+  const s = Math.min((W - pad * 2) / m.w, (H - pad * 2) / m.h);
+  const ox = (W - m.w * s) / 2, oy = (H - m.h * s) / 2;
+  g.fillStyle = m.floor[0];
+  g.fillRect(ox, oy, m.w * s, m.h * s);
+  for (const o of m.objects) {
+    g.fillStyle = o.to ? '#ffd166' : 'rgba(40, 30, 60, .6)';
+    g.fillRect(ox + o.x * s, oy + o.y * s, Math.max(o.w * s, 2), Math.max(o.h * s, 2));
+    if (big && o.to) {
+      g.font = 'bold 12px system-ui, sans-serif';
+      g.textAlign = 'center';
+      g.fillStyle = '#2a2238';
+      g.fillText(o.label, ox + (o.x + o.w / 2) * s, oy + (o.y + o.h / 2) * s + 4);
+    }
+  }
+  g.strokeStyle = 'rgba(255, 255, 255, .85)';
+  g.lineWidth = 2;
+  g.strokeRect(ox, oy, m.w * s, m.h * s);
+  const dot = (x, y, color, r) => {
+    g.beginPath();
+    g.arc(ox + x * s, oy + y * s, r, 0, Math.PI * 2);
+    g.fillStyle = color;
+    g.fill();
+    g.strokeStyle = '#fff';
+    g.lineWidth = 1.5;
+    g.stroke();
+  };
+  for (const p of peopleAt(mapName)) {
+    dot(p.x, p.y, LOOKS[p.who].shirt, big ? 7 : 4);
+    if (big) {
+      g.font = 'bold 13px system-ui, sans-serif';
+      g.textAlign = 'center';
+      g.lineWidth = 3;
+      g.strokeStyle = 'rgba(0, 0, 0, .7)';
+      g.strokeText(NAMES[p.who], ox + p.x * s, oy + p.y * s - 12);
+      g.fillStyle = '#fff';
+      g.fillText(NAMES[p.who], ox + p.x * s, oy + p.y * s - 12);
+    }
+  }
+  if (mapName === state.loc) {
+    const pulse = (Math.sin(performance.now() / 220) + 1) / 2;
+    g.beginPath();
+    g.arc(ox + player.x * s, oy + player.y * s, (big ? 9 : 6) + pulse * 5, 0, Math.PI * 2);
+    g.fillStyle = `rgba(77, 124, 193, ${0.35 - pulse * 0.25})`;
+    g.fill();
+    dot(player.x, player.y, LOOKS.me.shirt, big ? 7 : 4.5);
+  }
+}
+
+let atlasOpen = false, atlasPlaces = [], atlasSel = 0, traveling = false;
+
+function openAtlas() {
+  if (busy || atlasOpen) return;
+  busy = true;
+  stick.x = stick.y = 0;
+  keys.clear();
+  atlasPlaces = PLACES.filter((p) => p.open(timeCtx()));
+  atlasSel = Math.max(0, atlasPlaces.findIndex((p) => p.map === state.loc));
+  $('atlasInfo').textContent = `${WEEK[state.day % 7]} · ${SLOT_NAMES[state.slot]}`;
+  $('atlasList').replaceChildren(...atlasPlaces.map((p, i) => {
+    const row = document.createElement('div');
+    row.className = 'row';
+    row.style.setProperty('--i', i);
+    const name = Object.assign(document.createElement('span'), { className: 'name', textContent: p.label });
+    row.append(name);
+    for (const who of peopleAt(p.map).map((x) => x.who)) {
+      const chip = Object.assign(document.createElement('span'), { className: 'chip', textContent: NAMES[who] });
+      chip.style.setProperty('--c', LOOKS[who].shirt);
+      row.append(chip);
+    }
+    if (p.map === state.loc) row.append(Object.assign(document.createElement('span'), { className: 'here', textContent: '现在在这里' }));
+    row.onclick = () => travel(p.map);
+    row.onmouseenter = () => selectAtlas(i);
+    return row;
+  }));
+  atlasOpen = true;
+  $('atlas').hidden = false;
+  selectAtlas(atlasSel);
+}
+
+function selectAtlas(i) {
+  atlasSel = i;
+  [...$('atlasList').children].forEach((row, j) => row.classList.toggle('sel', j === i));
+  $('atlasTitle').textContent = atlasPlaces[i].label;
+}
+
+function closeAtlas() {
+  atlasOpen = false;
+  $('atlas').hidden = true;
+  busy = false;
+}
+
+// 一道斜向色块划过屏幕，划到一半时换地图。不消耗时间。
+async function travel(mapName) {
+  if (traveling) return;
+  if (mapName === state.loc) return closeAtlas();
+  traveling = true;
+  $('wipe').classList.add('go');
+  await sleep(320);
+  atlasOpen = false;
+  $('atlas').hidden = true;
+  enter(mapName);
+  save();
+  await sleep(380);
+  $('wipe').classList.remove('go');
+  traveling = false;
+  busy = false;
+}
+
+function atlasKey(key, e) {
+  if (traveling) return;
+  if (key === 'arrowdown' || key === 's') selectAtlas((atlasSel + 1) % atlasPlaces.length);
+  else if (key === 'arrowup' || key === 'w') selectAtlas((atlasSel + atlasPlaces.length - 1) % atlasPlaces.length);
+  else if (key === 'enter' || key === ' ' || key === 'e') { if (!e.repeat) travel(atlasPlaces[atlasSel].map); }
+  else if (key === 'm' || key === 'escape') closeAtlas();
 }
 
 // ---------- 输入 ----------
 addEventListener('keydown', (e) => {
   const key = e.key.toLowerCase();
+  if (atlasOpen) {
+    if (e.ctrlKey || e.metaKey || e.altKey) return; // 刷新、切换地址栏等交给浏览器
+    if (['arrowdown', 'arrowup', 's', 'w', 'enter', ' ', 'e', 'm', 'escape'].includes(key)) {
+      e.preventDefault();
+      atlasKey(key, e);
+    }
+    return;
+  }
   if (key === ' ' || key === 'enter' || key === 'e') {
     if (e.target.tagName === 'BUTTON') return; // 交给按钮自己处理
     e.preventDefault();
     if (e.repeat) return;
     if (advance) advance();
     else if (!busy) interact();
+  } else if (key === 'm') {
+    if (!e.repeat) openAtlas();
+  } else if (key === 't') {
+    if (!e.repeat) menu();
   } else keys.add(key);
 });
 addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
 addEventListener('blur', () => keys.clear());
 $('dialog').addEventListener('click', () => advance && advance());
 $('act').addEventListener('click', () => { $('act').blur(); if (!busy) interact(); });
+$('menu').addEventListener('click', () => { $('menu').blur(); menu(); });
+$('mini').addEventListener('click', openAtlas);
+$('atlasClose').addEventListener('click', () => { if (!traveling) closeAtlas(); });
+$('atlasMap').addEventListener('click', (e) => { if (e.target !== $('atlasCanvas') && !traveling) closeAtlas(); });
 
 function moveStick(e) {
   const box = $('stick').getBoundingClientRect();

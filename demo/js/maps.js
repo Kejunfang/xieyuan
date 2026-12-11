@@ -1,5 +1,8 @@
 // 地图以"格"为单位。tall 是物体立起来的高度（格），用来做斜俯视的纵深感。
-const desk = (x, y) => ({ x, y, w: 1.4, h: 0.7, tall: 0.5, color: '#b98a5a' });
+// spots：事件里某个人出现的位置。from：从哪张地图走进来时站在哪（没写就用 spawn）。
+// 带 to 的物体是出口，走近按"查看"就会进入那张地图。
+const desk = (x, y, extra) => ({ x, y, w: 1.4, h: 0.7, tall: 0.5, color: '#b98a5a', ...extra });
+const exit = (x, y, w, h, label, to) => ({ x, y, w, h, tall: 1.1, color: '#7a5236', label, id: 'to-' + to, to });
 
 const MAPS = {
   classroom: {
@@ -7,15 +10,109 @@ const MAPS = {
     w: 14, h: 10,
     floor: ['#c9a876', '#c2a06e'],
     wall: '#e8e0cf',
-    spawn: { x: 7, y: 8 },
+    spawn: { x: 1.6, y: 8.3 },
+    spots: { xiaoman: { x: 9.5, y: 2 }, zhouye: { x: 3.5, y: 7 } },
     objects: [
       { x: 4, y: 0, w: 6, h: 0.4, tall: 1.4, color: '#2f5d47', label: '黑板', id: 'blackboard' },
       { x: 11.5, y: 0, w: 2, h: 0.4, tall: 1.2, color: '#d98c8c', label: '生日墙', id: 'birthday' },
       desk(2, 3), desk(5, 3), desk(8, 3), desk(11, 3),
-      desk(2, 5.5), desk(5, 5.5), desk(8, 5.5), desk(11, 5.5),
-      { x: 0, y: 7.5, w: 0.5, h: 1.8, tall: 1.2, color: '#7a5236', label: '门', id: 'door' },
+      desk(2, 5.5, { id: 'mydesk', color: '#a8794a', label: '我的座位' }),
+      desk(5, 5.5), desk(8, 5.5), desk(11, 5.5),
+      exit(0, 7.5, 0.5, 1.8, '走廊', 'corridor'),
     ],
-    people: { xiaoman: { x: 9.5, y: 2 }, zhouye: { x: 3.5, y: 7 } },
+  },
+  corridor: {
+    name: '走廊',
+    w: 18, h: 6,
+    floor: ['#d9d3c4', '#d1cbbb'],
+    wall: '#cfc7b2',
+    spawn: { x: 9, y: 3 },
+    from: {
+      classroom: { x: 2.8, y: 2.4 }, library: { x: 7.5, y: 2.4 }, cafeteria: { x: 11.5, y: 2.4 },
+      rooftop: { x: 15.8, y: 2.4 }, playground: { x: 9, y: 4.5 },
+    },
+    spots: { suwan: { x: 6, y: 3.6 } },
+    objects: [
+      exit(1.5, 0, 3, 0.8, '教室', 'classroom'),
+      exit(6, 0, 3, 0.8, '图书馆', 'library'),
+      exit(10, 0, 3, 0.8, '食堂', 'cafeteria'),
+      exit(14.5, 0, 3, 0.8, '楼梯·天台', 'rooftop'),
+      exit(8, 5.2, 2, 0.6, '操场', 'playground'),
+    ],
+  },
+  cafeteria: {
+    name: '食堂',
+    w: 14, h: 8,
+    floor: ['#e3d7c0', '#dccfb6'],
+    wall: '#b88d5e',
+    spawn: { x: 7, y: 6.4 },
+    spots: { xiaoman: { x: 5, y: 4 }, zhouye: { x: 8, y: 4 } },
+    objects: [
+      { x: 2, y: 0, w: 6, h: 1, tall: 1.2, color: '#9a7a52', label: '打饭窗口' },
+      { x: 10, y: 0, w: 2, h: 1, tall: 1.4, color: '#5b8eb0', label: '饮料机', id: 'drink' },
+      desk(2.5, 3.2), desk(8.5, 3.2), desk(2.5, 5.2), desk(10.5, 5.2),
+      exit(5.5, 7.3, 3, 0.6, '走廊', 'corridor'),
+    ],
+  },
+  library: {
+    name: '图书馆',
+    w: 14, h: 9,
+    floor: ['#c8b58f', '#c1ae88'],
+    wall: '#8c6d4a',
+    spawn: { x: 7.5, y: 7.4 },
+    spots: { tingyu: { x: 10, y: 5 } },
+    objects: [
+      { x: 1, y: 0, w: 4, h: 1, tall: 1.7, color: '#6f4e37', label: '书架', id: 'shelf' },
+      { x: 6, y: 0, w: 4, h: 1, tall: 1.7, color: '#6f4e37', label: '书架' },
+      { x: 11, y: 0, w: 2, h: 1, tall: 1.7, color: '#6f4e37', label: '书架' },
+      desk(2, 3.5), desk(6, 3.5), desk(9.5, 3.5), desk(3, 5.8), desk(9, 5.8),
+      exit(6, 8.3, 3, 0.6, '走廊', 'corridor'),
+    ],
+  },
+  playground: {
+    name: '操场',
+    w: 18, h: 10,
+    floor: ['#7fae6b', '#78a664'],
+    wall: '#a7c7e8',
+    spawn: { x: 9, y: 8.2 },
+    spots: { dazhuang: { x: 13, y: 5 } },
+    objects: [
+      { x: 15.5, y: 2.5, w: 0.6, h: 0.6, tall: 2.4, color: '#d0d0d0', label: '篮筐', id: 'hoop' },
+      { x: 2, y: 2, w: 3, h: 0.7, tall: 0.5, color: '#8d6a4f', label: '看台' },
+      { x: 6, y: 6, w: 1, h: 1, tall: 0.5, color: '#c9c9c9', label: '器材' },
+      exit(7.5, 9.3, 3, 0.6, '教学楼', 'corridor'),
+    ],
+  },
+  rooftop: {
+    name: '天台',
+    w: 12, h: 7,
+    floor: ['#b9b9c4', '#b2b2bd'],
+    wall: '#9ec9ee',
+    spawn: { x: 1.8, y: 5.2 },
+    spots: { zhouye: { x: 5, y: 3 } },
+    objects: [
+      { x: 0, y: 0, w: 12, h: 0.4, tall: 1, color: '#8a8a99', label: '栏杆', id: 'fence' },
+      { x: 8.5, y: 1.5, w: 2, h: 1.5, tall: 1.6, color: '#7e8fa0', label: '水塔' },
+      { x: 4, y: 4.5, w: 2.4, h: 0.6, tall: 0.5, color: '#8d6a4f', label: '长椅' },
+      exit(0.5, 6.3, 2.5, 0.6, '楼梯', 'corridor'),
+    ],
+  },
+  road: {
+    name: '放学路上',
+    w: 22, h: 6,
+    floor: ['#8b8e99', '#848793'],
+    wall: '#e8a87c',
+    spawn: { x: 11, y: 4 },
+    from: { mall: { x: 20.2, y: 3 }, bedroom: { x: 1.6, y: 3 } },
+    spots: { xiaoman: { x: 8, y: 3.5 }, zhouye: { x: 13, y: 3.5 } },
+    objects: [
+      { x: 11, y: 0, w: 4, h: 1.2, tall: 1.4, color: '#4f9d8f', label: '便利店', id: 'store' },
+      { x: 4.8, y: 1.2, w: 0.9, h: 0.5, tall: 0.4, color: '#e08a3a', label: '猫', id: 'cat' },
+      { x: 3, y: 0, w: 1, h: 0.5, tall: 1.6, color: '#5a6b4a', label: '路灯' },
+      { x: 17, y: 0, w: 1, h: 0.5, tall: 1.6, color: '#5a6b4a', label: '路灯' },
+      exit(21.3, 2, 0.7, 2, '商场', 'mall'),
+      exit(0, 2, 0.5, 2, '回家', 'bedroom'),
+    ],
   },
   mall: {
     name: '商场',
@@ -23,14 +120,27 @@ const MAPS = {
     floor: ['#d7d7e0', '#cbcbd6'],
     wall: '#8e86a8',
     spawn: { x: 10, y: 9 },
+    spots: { xiaoman: { x: 4, y: 3.2 } },
     objects: [
       { x: 1.5, y: 0, w: 4, h: 1.2, tall: 1.4, color: '#e0a458', label: '奶茶店', id: 'tea' },
       { x: 8, y: 0, w: 4, h: 1.2, tall: 1.4, color: '#5b8e7d', label: '书店', id: 'books' },
       { x: 14.5, y: 0, w: 4, h: 1.2, tall: 1.4, color: '#bc5f8a', label: '娃娃机', id: 'claw' },
       { x: 6, y: 5.5, w: 2.4, h: 0.7, tall: 0.5, color: '#8d6a4f', label: '长椅' },
       { x: 12, y: 5.5, w: 1.2, h: 1.2, tall: 1.1, color: '#4f8a55', label: '盆栽' },
-      { x: 9, y: 10.4, w: 2, h: 0.5, tall: 0.4, color: '#7a5236', label: '出口', id: 'exit' },
+      exit(9, 10.4, 2, 0.5, '出口', 'road'),
     ],
-    people: {},
+  },
+  bedroom: {
+    name: '自己的房间',
+    w: 10, h: 8,
+    floor: ['#c9b79c', '#c2b094'],
+    wall: '#e6d9c3',
+    spawn: { x: 5, y: 5.5 },
+    objects: [
+      { x: 1, y: 0.5, w: 2.5, h: 1.6, tall: 0.8, color: '#6b8cc7', label: '床', id: 'bed' },
+      { x: 4, y: 0, w: 1.6, h: 0.5, tall: 1.4, color: '#8a6a4a', label: '书架', id: 'diary' },
+      { x: 6.5, y: 0.5, w: 2.5, h: 1, tall: 0.7, color: '#b98a5a', label: '书桌', id: 'study' },
+      exit(4, 7.3, 2, 0.6, '门', 'road'),
+    ],
   },
 };

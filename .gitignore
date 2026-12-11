@@ -14,3 +14,6 @@ CLAUDE.local.md
 .env.*
 *.keystore
 *.jks
+
+# 个人待办，不提交
+docs/todo.md
