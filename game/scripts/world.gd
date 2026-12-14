@@ -1,0 +1,260 @@
+# 游戏规则：什么时候能去哪、谁在哪、哪些事件能发生、怎么播一个事件。
+# 不碰画面，测试里可以直接用。
+extends RefCounted
+
+const Cast := preload("res://scripts/cast.gd")
+
+const PLAYABLE_DAYS := 7      # 第一阶段只做倒数第 30 天到第 24 天
+const RANDOM_CHANCE := 0.3    # 每个时段开始时撞上偶发事件的概率
+const ONCE_TYPES := ["固定", "同行", "偶发", "短信"]  # 发生过就不再发生；闲聊、日常同行可以重复
+
+var story   # story_parser.gd
+var state   # game_state.gd
+var rng := RandomNumberGenerator.new()
+
+
+func _init(story_, state_) -> void:
+	story = story_
+	state = state_
+
+
+# ---------- 时间和地点 ----------
+func is_school_time() -> bool:
+	return state.weekday() < 5 and state.slot < 2
+
+
+func place_open(map: String) -> bool:
+	var weekday: int = state.weekday()
+	match map:
+		"classroom", "corridor", "library", "rooftop", "playground", "cafeteria":
+			return is_school_time()
+		"road", "bedroom":
+			return not (weekday < 5 and state.slot == 0)
+		"mall":
+			return not (weekday < 5 and state.slot == 0) and not (state.slot == 2 and state.left() % 4 == 0)
+	return false
+
+
+func closed_reason(map: String) -> String:
+	if map == "mall" and state.slot == 2:
+		return "商场已经打烊了。"
+	if map in ["classroom", "corridor", "library", "rooftop", "playground", "cafeteria"]:
+		return "学校已经关门了。" if state.weekday() < 5 else "周末学校不开门。"
+	return "现在还在上课，去不了。"
+
+
+func open_places() -> Array:
+	return Cast.PLACE_ORDER.filter(func(m): return place_open(m))
+
+
+# 每个时段开始时玩家角色在哪。上学日：早上、下午在学校，晚上在家。周末：上午在家，下午在商场，晚上在家。
+func default_place() -> String:
+	if state.weekday() < 5:
+		return ["classroom", "classroom", "bedroom"][state.slot]
+	return ["bedroom", "mall", "bedroom"][state.slot]
+
+
+func is_last_day_over() -> bool:
+	return state.day >= PLAYABLE_DAYS
+
+
+# ---------- 事件条件 ----------
+func available(ev: Dictionary, map := "") -> bool:
+	if ev.type in ONCE_TYPES and ev.id in state.done:
+		return false
+	if map != "" and ev.map != "" and ev.map != map:
+		return false
+	if state.slot not in ev.slots:
+		return false
+	var left: int = state.left()
+	if left > ev.from or left < ev.to:
+		return false
+	if not ev.weekdays.is_empty() and state.weekday() not in ev.weekdays:
+		return false
+	for f in ev.need:
+		if not state.has_flag(f):
+			return false
+	for f in ev.lack:
+		if state.has_flag(f):
+			return false
+	for e in ev.after:
+		if e not in state.done:
+			return false
+	for who in ev.rel:
+		if state.rel[who] < ev.rel[who]:
+			return false
+	return true
+
+
+func _of_type(t: String) -> Array:
+	return story.events.filter(func(e): return e.type == t)
+
+
+# 一进时段就自动播的固定剧情
+func autos() -> Array:
+	return _of_type("固定").filter(func(e): return available(e) and (e.map == "" or place_open(e.map)))
+
+
+func randoms() -> Array:
+	return _of_type("偶发").filter(func(e): return e.map != "" and place_open(e.map) and available(e))
+
+
+func messages_due() -> Array:
+	return _of_type("短信").filter(func(e): return available(e))
+
+
+# 查看物件触发的事件（不是偶发的那种）
+func object_event(obj: String, map: String):
+	for e in story.events:
+		if e.obj == obj and e.type == "同行" and e.cast.is_empty() and available(e, map):
+			return e
+	return null
+
+
+# ---------- 谁在哪 ----------
+# 一个人同一时刻只出现在一处。先排有剧情的同行事件（文件里的顺序先到先得），再按日程。
+# 返回 { 地图: [{who, ev}] }，ev 是此处能触发的剧情（没有就是 null）。
+func placement() -> Dictionary:
+	var by_map := {}
+	var used := {}
+	for e in story.events:
+		if e.type != "同行" or e.cast.size() != 1 or e.map == "":
+			continue
+		var who: String = e.cast[0]
+		if used.has(who) or not place_open(e.map) or not available(e, e.map):
+			continue
+		used[who] = true
+		by_map.get_or_add(e.map, []).append({"who": who, "ev": e})
+	for who in Cast.PEOPLE:
+		if used.has(who):
+			continue
+		var place := scheduled_place(who)
+		if place != "" and place_open(place):
+			by_map.get_or_add(place, []).append({"who": who, "ev": null})
+	return by_map
+
+
+func scheduled_place(who: String) -> String:
+	for row in story.schedule:
+		if row.who == who and row.slot == state.slot and (row.days.is_empty() or state.weekday() in row.days):
+			return row.place
+	return ""
+
+
+# ---------- 闲聊和同行 ----------
+func pick_chat(who: String, map: String):
+	var pool: Array = _of_type("闲聊").filter(func(e): return who in e.cast and available(e, map))
+	return _least_seen(pool, true)
+
+
+# 查看物件时的描述（闲聊类型、写了 物件：，没写人物）
+func pick_object_chat(obj: String, map: String):
+	var pool: Array = _of_type("闲聊").filter(func(e): return e.obj == obj and e.cast.is_empty() and available(e, map))
+	return _least_seen(pool, true)
+
+
+# 和某人一起度过这个时段，有哪些选择。
+#   story：TA 的关系线（头顶有感叹号的那种）
+#   group：可以叫上另一个人的多人事件（三人行）
+#   daily：没有新剧情时的日常同行
+func hangout_options(who: String, map: String, story_ev) -> Dictionary:
+	var group = null
+	for e in story.events:
+		if e.type == "同行" and e.cast.size() > 1 and who in e.cast and available(e) and place_open(e.map):
+			group = e
+			break
+	var daily = null
+	if story_ev == null:
+		var pool: Array = _of_type("日常").filter(func(e): return who in e.cast and available(e, map))
+		daily = _least_seen(pool, false)
+	return {"story": story_ev, "group": group, "daily": daily}
+
+
+# 看得最少的那些里，按文件顺序取第一个（first=true）或随机取一个
+func _least_seen(pool: Array, first: bool):
+	if pool.is_empty():
+		return null
+	var low := 1 << 30
+	for e in pool:
+		low = mini(low, int(state.seen.get(e.id, 0)))
+	var best := pool.filter(func(e): return int(state.seen.get(e.id, 0)) == low)
+	return best[0] if first else best[rng.randi_range(0, best.size() - 1)]
+
+
+# ---------- 播放事件 ----------
+# presenter 负责显示：
+#   await show_line(who, mood, text)
+#   await show_choices(texts) -> 选了第几个
+#   await run_command(name, args)
+#   toast(text)
+func run(ev: Dictionary, presenter) -> void:
+	await _nodes(ev.body, ev, presenter)
+	if ev.type in ONCE_TYPES:
+		if ev.id not in state.done:
+			state.done.append(ev.id)
+	else:
+		state.seen[ev.id] = int(state.seen.get(ev.id, 0)) + 1
+	if ev.type in ["同行", "日常"]:
+		for who in ev.cast:
+			state.rel[who] += 1
+
+
+func _nodes(nodes: Array, ev: Dictionary, presenter) -> void:
+	for node in nodes:
+		match node.k:
+			"line":
+				await presenter.show_line(node.who, node.mood, node.text)
+			"fx":
+				apply_fx(node.fx, ev, presenter)
+			"choose":
+				var texts := []
+				for o in node.options:
+					texts.append(o.text)
+				var i: int = await presenter.show_choices(texts)
+				var opt: Dictionary = node.options[i]
+				apply_fx(opt.fx, ev, presenter)
+				await _nodes(opt.body, ev, presenter)
+			"if":
+				if check(node.cond):
+					await _nodes(node.body, ev, presenter)
+			"cmd":
+				await presenter.run_command(node.name, node.args)
+
+
+func check(cond: Dictionary) -> bool:
+	var yes: bool = state.has_flag(cond.name) if cond.kind == "flag" else cond.name in state.done
+	return yes != cond.neg
+
+
+func apply_fx(fx: Array, ev: Dictionary, presenter) -> void:
+	for e in fx:
+		match e.op:
+			"love":
+				state.love[e.target] += e.n
+			"close":
+				var whos: Array = [e.who] if e.who != "" else ev.cast
+				for w in whos:
+					state.rel[w] += e.n
+			"flag":
+				state.add_flag(e.name)
+			"unflag":
+				state.flags.erase(e.name)
+			"note":
+				if state.add_note(e.who, e.text):
+					presenter.toast("手机备注更新了：" + Cast.short_name(e.who))
+
+
+# 短信不播成对话，直接进手机。台词里"我"说的话也记下来（是你的回复）。
+# 短信里只能写台词和效果，不能有选项、条件、指令（检查剧本时会报错）。
+func receive_messages(ev: Dictionary, presenter) -> int:
+	var count := 0
+	for node in ev.body:
+		if node.k == "line":
+			state.messages.append({"who": node.who, "text": node.text, "day": state.left()})
+			if node.who != "me":
+				count += 1
+		elif node.k == "fx":
+			apply_fx(node.fx, ev, presenter)
+	state.done.append(ev.id)
+	state.unread += count
+	return count

@@ -17,3 +17,7 @@ CLAUDE.local.md
 
 # 个人待办，不提交
 docs/todo.md
+
+# Godot
+game/.godot/
+build/
