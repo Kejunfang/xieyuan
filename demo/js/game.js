@@ -52,7 +52,7 @@ function apply(step) {
 
 // 事件播完才存档，中途关掉网页就从事件开头重来
 async function runEvent(ev) {
-  const spendsSlot = !ev.auto && !ev.free;
+  const spendsSlot = !ev.auto && !ev.free && !ev.random;
   await scene(ev.script, spendsSlot);
   state.done.push(ev.id);
   state.pending = null;
@@ -66,18 +66,16 @@ async function runAutos() {
   for (const ev of EVENTS.filter((e) => e.auto && available(e, state.loc))) await runEvent(ev);
 }
 
-// 时段开始时，按概率撞上一个随机事件：主角被送到事件发生的地方，播完这个时段就用掉了。
-// 返回 true 表示事件已经接管（连同后面的时段推进）。
+// 时段开始时，按概率撞上一个随机事件：主角被送到事件发生的地方，播完留在原地，这个时段还能继续。
 async function rollRandomEvent() {
-  if (leftDays() === 30) return false; // 第一天是教学
+  if (leftDays() === 30) return; // 第一天是教学
   const pool = EVENTS.filter((e) => e.random && placeOpen(e.map) && available(e, e.map));
-  if (!pool.length || Math.random() >= RANDOM_CHANCE) return false;
+  if (!pool.length || Math.random() >= RANDOM_CHANCE) return;
   const ev = pool[Math.floor(Math.random() * pool.length)];
   state.pending = ev.id;
   enter(ev.map);
   save();
   await runEvent(ev);
-  return true;
 }
 
 // ---------- 场景 ----------
@@ -226,7 +224,7 @@ async function startSlot() {
   $('hud').hidden = false;
   const hasFixedStory = EVENTS.some((e) => e.auto && available(e, e.map)); // 要在播放之前看，播完就算"已完成"了
   await runAutos();
-  if (!hasFixedStory && await rollRandomEvent()) return;
+  if (!hasFixedStory) await rollRandomEvent();
   busy = false;
 }
 
@@ -442,11 +440,18 @@ function draw() {
   ];
   items.sort((a, b) => a.depth - b.depth).forEach((i) => i.paint());
 
+  // 找他能触发剧情：头顶一闪一闪的感叹号。最后画才不会被挡住；对话中不画
+  if (!busy) {
+    ctx.globalAlpha = 0.45 + 0.55 * (Math.sin(performance.now() / 180) + 1) / 2;
+    for (const p of others) if (p.ev) text('!', p.x * T, p.y * T - 1.8 * T - 22, 22, '#ffd166'); // 在走近提示 ▼ 的上方
+    ctx.globalAlpha = 1;
+  }
+
   const target = busy ? null : nearest();
   if (target) {
     const x = (target.x + (target.w || 0) / 2) * T;
     const y = target.who ? target.y * T - 1.8 * T : (target.y + (target.h || 0)) * T + 16;
-    text('!', x, y, 22, '#ffd166');
+    text('▼', x, y, 16, '#fff'); // 感叹号留给"有剧情"，走近提示用小三角
   }
   ctx.restore();
 
