@@ -7,6 +7,7 @@ const GameState := preload("res://scripts/game_state.gd")
 const World := preload("res://scripts/world.gd")
 const Cast := preload("res://scripts/cast.gd")
 const Places := preload("res://scripts/places.gd")
+const PlaceBuilder := preload("res://scripts/place_builder.gd")
 
 var failures := 0
 
@@ -48,6 +49,12 @@ func _run() -> void:
 
 	print("6. 解析器自测")
 	_parser_selftest()
+
+	print("7. 地图：出生点、人站的位置不在墙里、家具里")
+	await _check_places()
+
+	print("8. 角色模型")
+	_check_models()
 
 	if failures == 0:
 		print("全部通过")
@@ -249,3 +256,66 @@ func _parser_selftest() -> void:
 	var bad = Parser.new()
 	bad.parse_text("=== b\n路人甲：你好\n小满：好\n  缩进错\n", "bad")
 	_ok(bad.errors.size() == 2, "自测：应报 2 个错，实际 %s" % str(bad.errors))
+
+
+func _check_places() -> void:
+	var font: Font = load("res://assets/fonts/NotoSansSC-Game.otf")
+	var shape := CapsuleShape3D.new()
+	shape.radius = 0.3   # 和游戏里一样：玩家角色 0.28，人 0.3，取大的
+	shape.height = 1.5
+	for m in Places.PLACES:
+		var data: Dictionary = Places.PLACES[m]
+		var node := PlaceBuilder.build(m, font)
+		root.add_child(node)
+		await physics_frame
+		await physics_frame
+		var space := node.get_world_3d().direct_space_state
+		var entries := {"spawn": data.spawn}
+		for k in data.get("from", {}):
+			entries["from " + k] = data.from[k]
+		var standing := {}   # 站着的人（坐着的人本来就在椅子上）
+		for k in data.get("spots", {}):
+			standing[k] = data.spots[k]
+		for e in data.get("extras", []) + data.get("weekend_extras", []):
+			if not e.get("sit", false):
+				standing["路人 %s,%s" % [e.x, e.z]] = Vector2(e.x, e.z)
+		# 玩家角色进门的地方不能和人站在一起（0.28 + 0.3）
+		for a in entries:
+			for b in standing:
+				_ok(entries[a].distance_to(standing[b]) >= 0.58, "%s 的 %s 和 %s 站在一起" % [m, a, b])
+		var points := entries.merged(standing)
+		for k in points:
+			var p: Vector2 = points[k]
+			_ok(p.x > 0.2 and p.y > 0.2 and p.x < data.size.x - 0.2 and p.y < data.size.y - 0.2, "%s 的 %s %s 在地图外面" % [m, k, p])
+			var q := PhysicsShapeQueryParameters3D.new()
+			q.shape = shape
+			q.transform = Transform3D(Basis(), Vector3(p.x, 0.85, p.y))
+			q.collision_mask = 1 | 4
+			var hits := space.intersect_shape(q, 1)
+			_ok(hits.is_empty(), "%s 的 %s %s 卡在东西里" % [m, k, p])
+		for it in node.get_meta("interactables"):
+			_ok(it.rect.size.x > 0 and it.rect.size.y > 0, "%s 的 %s 没有大小" % [m, it.id])
+		node.queue_free()
+		await process_frame
+
+
+func _check_models() -> void:
+	for id in ["me", "xiaoman", "zhouye", "tingyu", "dazhuang", "suwan", "student_m", "student_f"]:
+		var path := "res://assets/characters/%s.glb" % id
+		if not ResourceLoader.exists(path):
+			_ok(false, "缺角色模型 %s（运行 blender -b --factory-startup -P tools/make_characters.py）" % path)
+			continue
+		var n: Node = load(path).instantiate()
+		var ap: AnimationPlayer = n.find_child("AnimationPlayer", true, false)
+		_ok(ap != null, "%s 没有动画" % id)
+		if ap:
+			for a in ["idle", "walk", "run", "talk", "sit"]:
+				_ok(ap.has_animation(a), "%s 缺动画 %s" % [id, a])
+		var face := false
+		for mi in n.find_children("*", "MeshInstance3D", true, false):
+			for i in mi.mesh.get_surface_count():
+				var mat: Material = mi.mesh.surface_get_material(i)
+				if mat and mat.resource_name.ends_with("_face"):
+					face = true
+		_ok(face, "%s 没有脸的材质" % id)
+		n.free()

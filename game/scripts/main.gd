@@ -11,12 +11,14 @@ const PlaceBuilder := preload("res://scripts/place_builder.gd")
 const Person := preload("res://scripts/person.gd")
 const UI := preload("res://scripts/ui.gd")
 const Music := preload("res://scripts/music.gd")
+const CameraRig := preload("res://scripts/camera_rig.gd")
 
-const SPEED := 4.2
-const TALK_DIST := 1.4
-const LOOK_DIST := 0.9
-const CAM_PITCH := 46.0
-const CAM_DIST := 13.0
+const RUN_SPEED := 4.0
+const WALK_SPEED := 1.6
+const TALK_DIST := 1.9
+const LOOK_DIST := 1.1
+const CAM_KEY_SPEED := 2.2      # Q/E 转镜头（弧度/秒）
+const CAM_DRAG := 0.006         # 拖动转镜头的灵敏度
 
 # 手机日历上标出来的日子（倒数第几天）
 const CALENDAR := [
@@ -40,10 +42,11 @@ var place: Node3D
 var player: CharacterBody3D
 var me: Node3D           # 玩家角色的模型
 var people := {}         # who -> {body, look, ev}
+var extras: Array[Node3D] = []   # 背景里的路人同学
 var placed := {}
-var cam: Camera3D
-var cam_focus: Node3D    # 镜头跟着谁。转折点之前永远是玩家角色
+var rig                  # 第三人称镜头（camera_rig.gd）。rig.focus：镜头跟着谁，转折点之前永远是玩家角色
 var sun: DirectionalLight3D
+var sky_mat: ProceduralSkyMaterial
 var env: Environment
 var lamps: Array[Node] = []
 var pointer: Label3D
@@ -65,38 +68,43 @@ func _ready() -> void:
 	env = Environment.new()
 	env.background_mode = Environment.BG_COLOR
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	sky_mat = ProceduralSkyMaterial.new()
+	var sky := Sky.new()
+	sky.sky_material = sky_mat
+	env.sky = sky
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
 	sun = DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-55, -32, 0)
+	sun.rotation_degrees = Vector3(-50, -35, 0)
 	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = 40
+	sun.directional_shadow_max_distance = 30
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	add_child(sun)
-	cam = Camera3D.new()
-	cam.fov = 38
-	cam.rotation_degrees.x = -CAM_PITCH
-	add_child(cam)
 
 	player = CharacterBody3D.new()
+	player.collision_layer = 8
+	player.collision_mask = 1 | 2 | 4
 	var shape := CollisionShape3D.new()
 	var cap := CapsuleShape3D.new()
-	cap.radius = 0.26
-	cap.height = 1.5
+	cap.radius = 0.28
+	cap.height = 1.7
 	shape.shape = cap
-	shape.position.y = 0.76
+	shape.position.y = 0.86
 	player.add_child(shape)
 	me = Person.new()
 	me.setup("me", font)
 	player.add_child(me)
 	add_child(player)
-	cam_focus = player
+	rig = CameraRig.new()
+	add_child(rig)
+	rig.focus = player
 
 	pointer = Label3D.new()
 	pointer.text = "▼"
 	pointer.font = font
 	pointer.font_size = 40
-	pointer.pixel_size = 0.006
+	pointer.pixel_size = 0.004
 	pointer.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	pointer.no_depth_test = true
 	pointer.outline_size = 8
@@ -190,6 +198,12 @@ func start_slot() -> void:
 	ui.set_hud(false)
 	await ui.banner("距离毕业 %d 天" % state.left(), "%s · %s" % [Cast.WEEK[state.weekday()], Cast.SLOT_NAMES[state.slot]])
 	ui.set_hud(true)
+	if state.left() == 30 and state.slot == 0:
+		# 第一次：告诉玩家怎么走、怎么转镜头
+		if DisplayServer.is_touchscreen_available():
+			ui.toast("左边摇杆走路（推到底是跑），拖动屏幕右边转镜头", 6.0)
+		else:
+			ui.toast("WASD 走路（按住 Shift 慢走），鼠标拖动或 Q/E 转镜头，空格说话", 6.0)
 	_receive_messages()
 	var autos: Array = world.autos()
 	for ev in autos:
@@ -243,8 +257,10 @@ func run_event(ev: Dictionary, spends: bool) -> void:
 	if ev.map != "" and ev.map != state.loc:
 		await ui.wipe(func(): enter(ev.map))
 	_stage(ev)
+	_frame_event(ev)
 	await world.run(ev, self)
 	ui.hide_dialog()
+	_end_talk()
 	state.pending = ""
 	state.save()
 	if spends:
@@ -254,15 +270,95 @@ func run_event(ev: Dictionary, spends: bool) -> void:
 		busy = false
 
 
-# 事件里的人如果不在这张图上，就把他们请过来
+# 事件里的人如果不在这张图上，就把他们请过来：站到正在说话的人旁边（没人在场就站到玩家角色面前），不和别人挤在一起
 func _stage(ev: Dictionary) -> void:
-	var i := 0
+	var spots: Dictionary = Places.PLACES[state.loc].get("spots", {})
+	var center: Node3D = player
 	for who in ev.cast:
-		if not people.has(who):
-			var spots: Dictionary = Places.PLACES[state.loc].get("spots", {})
-			var p := player.position + Vector3(1.2 + i * 1.0, 0, -0.6)
-			_spawn(who, spots.get(who, Vector2(p.x, p.z)), null)
-			i += 1
+		if people.has(who):
+			center = people[who].body
+			break
+	var angles: Array
+	if center == player:
+		var f := me.rotation.y
+		angles = [f - 0.35, f + 0.35, f - 0.9, f + 0.9]
+	else:
+		var to_me := atan2(player.position.x - center.position.x, player.position.z - center.position.z)
+		angles = [to_me + 1.2, to_me - 1.2, to_me + 2.0, to_me - 2.0, to_me + PI]
+	for who in ev.cast:
+		if people.has(who):
+			continue
+		var p = _free_spot(center.position, angles, 1.3)
+		if p == null:
+			p = center.position + Vector3(sin(angles[0]), 0, cos(angles[0])) * 1.3
+		_spawn(who, spots.get(who, Vector2(p.x, p.z)), null)
+
+
+# 有人的事件：玩家角色走到第一个人跟前，面对面，镜头切到过肩
+func _frame_event(ev: Dictionary) -> void:
+	for who in ev.cast:
+		if people.has(who):
+			_place_near(people[who].body)
+			_face_each_other(who)
+			return
+
+
+# 离得太远就把玩家角色挪到这个人面前（找一个不在桌子、墙里的位置）
+func _place_near(body: Node3D) -> void:
+	if player.position.distance_to(body.position) < 2.2:
+		return
+	var data: Dictionary = Places.PLACES[state.loc]
+	var c := Vector3(data.size.x / 2, 0, data.size.y / 2) - body.position
+	var base := atan2(c.x, c.z)
+	var p = _free_spot(body.position, [base, base + 0.8, base - 0.8, base + 1.6, base - 1.6, base + PI], 1.3, player)
+	if p != null:
+		player.position = p
+		rig.snap()
+
+
+# 在 center 周围 dist 米、按 angles 的顺序找一个空位：不在墙里、家具里，也不和人（玩家角色、在场的人、路人）挤在一起。
+# ignore：要被挪过去的那个人自己。都不行返回 null。
+func _free_spot(center: Vector3, angles: Array, dist: float, ignore: Node3D = null):
+	var shape := CapsuleShape3D.new()
+	shape.radius = 0.3
+	shape.height = 1.5
+	var space := get_world_3d().direct_space_state
+	var bodies: Array = [player] + extras
+	for w in people:
+		bodies.append(people[w].body)
+	for a in angles:
+		var p: Vector3 = center + Vector3(sin(a), 0, cos(a)) * dist
+		var crowded := bodies.any(func(n): return n != ignore and is_instance_valid(n) \
+				and Vector2(n.position.x - p.x, n.position.z - p.z).length() < 0.65)
+		if crowded:
+			continue
+		var q := PhysicsShapeQueryParameters3D.new()
+		q.shape = shape
+		q.transform = Transform3D(Basis(), p + Vector3(0, 0.85, 0))
+		q.collision_mask = 1 | 4
+		if space.intersect_shape(q, 1).is_empty():
+			return p
+	return null
+
+
+var _talk_with := ""
+
+
+func _face_each_other(who: String) -> void:
+	var entry: Dictionary = people[who]
+	entry.look.face(player.global_position)
+	me.face(entry.body.global_position)
+	rig.talk_shot(player, entry.body, entry.look.height)
+	_talk_with = who
+
+
+func _end_talk() -> void:
+	rig.end_talk()
+	_talk_with = ""
+	me.clear_mood()
+	me.talking = false
+	for who in people:
+		people[who].look.talking = false
 
 
 # ---------- 地点 ----------
@@ -272,21 +368,28 @@ func enter(map: String, from := "") -> void:
 		remove_child(place)
 	place = PlaceBuilder.build(map, font)
 	add_child(place)
+	_extras_key = ""   # 旧地图连同上面的路人一起删了，要重新摆
 	state.loc = map
 	var data: Dictionary = Places.PLACES[map]
 	var p: Vector2 = data.get("from", {}).get(from, data.spawn)
 	player.position = Vector3(p.x, 0, p.y)
 	player.velocity = Vector3.ZERO
-	me.rotation.y = 0
-	cam_focus = player
+	# 一进门面朝房间中间（地图可以指定 face：度数，0 朝南、90 朝东）
+	var c: Vector2 = data.size / 2 - p
+	if data.has("face"):
+		me.rotation.y = deg_to_rad(data.face)
+	else:
+		me.rotation.y = atan2(c.x, c.y) if c.length() > 1.0 else PI / 2
+	rig.focus = player
+	rig.set_behind(me.rotation.y)
 	_apply_time()
 	refresh()
-	_snap_camera()
+	rig.snap()
 	_play_music()
 
 
 func refresh() -> void:
-	cam_focus = player   # 下面要删掉重建所有人，镜头不能还对着他们
+	rig.focus = player   # 下面要删掉重建所有人，镜头不能还对着他们
 	placed = world.placement()
 	for who in people:
 		people[who].body.queue_free()
@@ -297,26 +400,72 @@ func refresh() -> void:
 		var e: Dictionary = here[i]
 		var spot: Vector2 = data.get("spots", {}).get(e.who, Vector2(data.size.x / 2 + (i - 1) * 1.6, data.size.y / 2 - 0.5))
 		_spawn(e.who, spot, e.ev)
+	_spawn_extras(data)
 	_update_hud()
 
 
 func _spawn(who: String, at: Vector2, ev) -> void:
 	var body := StaticBody3D.new()
+	body.collision_layer = 2
+	body.collision_mask = 0
 	var cs := CollisionShape3D.new()
 	var cyl := CylinderShape3D.new()
-	cyl.radius = 0.28
-	cyl.height = 1.6
+	cyl.radius = 0.3
+	cyl.height = 1.7
 	cs.shape = cyl
-	cs.position.y = 0.8
+	cs.position.y = 0.85
 	body.add_child(cs)
 	var look := Person.new()
 	look.setup(who, font)
 	body.add_child(look)
 	place.add_child(body)
 	body.position = Vector3(at.x, 0, at.y)
+	# 平时面朝房间中间，不要背对着人
+	var data: Dictionary = Places.PLACES[state.loc]
+	var c: Vector2 = data.size / 2 - at
+	look.rotation.y = atan2(c.x, c.y) + randf_range(-0.6, 0.6)
 	var has_group: bool = world.hangout_options(who, state.loc, ev).group != null
 	look.show_mark(ev != null or has_group)
 	people[who] = {"body": body, "look": look, "ev": ev}
+
+
+# 背景里的路人：上学日白天在学校，周末下午在商场。不能说话，只是让地方不那么空。
+var _extras_key := ""
+
+
+func _spawn_extras(data: Dictionary) -> void:
+	var key := "%s:%d:%d" % [state.loc, state.day, state.slot]
+	if key == _extras_key and extras.all(func(n): return is_instance_valid(n)):
+		return   # 同一个地方同一个时段，路人不用重来
+	_extras_key = key
+	for n in extras:
+		if is_instance_valid(n):
+			n.queue_free()
+	extras.clear()
+	var list: Array = []
+	if state.weekday() < 5 and state.slot < 2:
+		list = data.get("extras", [])
+	elif state.weekday() >= 5 and state.slot == 1:
+		list = data.get("weekend_extras", [])
+	for e in list:
+		var body := StaticBody3D.new()
+		body.collision_layer = 2
+		body.collision_mask = 0
+		var cs := CollisionShape3D.new()
+		var cyl := CylinderShape3D.new()
+		cyl.radius = 0.28
+		cyl.height = 1.6
+		cs.shape = cyl
+		cs.position.y = 0.8
+		body.add_child(cs)
+		var look := Person.new()
+		look.setup("", font, e.m)
+		look.sitting = e.get("sit", false)
+		body.add_child(look)
+		place.add_child(body)
+		body.position = Vector3(e.x, 0, e.z)
+		look.rotation.y = deg_to_rad(e.get("r", 0.0))
+		extras.append(body)
 
 
 func _update_hud() -> void:
@@ -336,6 +485,8 @@ func map_info(map: String) -> Dictionary:
 			var b: Node3D = people[who].body
 			info.people.append({"who": who, "pos": Vector2(b.position.x, b.position.z)})
 		info.player = Vector2(player.position.x, player.position.z)
+		info.facing = me.rotation.y
+		info.cam = rig.yaw
 	return info
 
 
@@ -343,31 +494,48 @@ func map_info(map: String) -> Dictionary:
 func _apply_time() -> void:
 	var data: Dictionary = Places.PLACES[state.loc]
 	var outdoor: bool = data.get("outdoor", false)
+	# 太阳颜色、太阳亮度、环境光颜色、环境光亮度、天顶色、地平线色、窗户颜色
 	var pal: Array = [
-		[Color("#fff4e0"), 0.85, Color("#9fb2d0"), 0.32, Color("#bcd8f0")],
-		[Color("#ffcf96"), 0.8, Color("#c9a890"), 0.3, Color("#f2b98a")],
-		[Color("#8090d0"), 0.28, Color("#4a5688"), 0.42, Color("#1b2140")],
+		[Color("#fff6e6"), 0.72, Color("#c4cce4"), 0.56, Color("#6fa6dc"), Color("#cfe2f2"), Color("#d8ecff")],
+		[Color("#ffc58a"), 0.7, Color("#d8b4a8"), 0.5, Color("#7f8fc8"), Color("#f6b483"), Color("#ffd6a0")],
+		[Color("#8fa0e0"), 0.32, Color("#5a6496"), 0.5, Color("#141a3a"), Color("#3a3f70"), Color("#2a3460")],
 	][state.slot]
 	sun.light_color = pal[0]
 	sun.light_energy = pal[1]
+	sun.rotation_degrees = [Vector3(-55, -35, 0), Vector3(-24, -70, 0), Vector3(-60, 30, 0)][state.slot]
 	env.ambient_light_color = pal[2]
 	env.ambient_light_energy = pal[3]
-	env.background_color = pal[4] if outdoor else Color("#14121c")
+	sky_mat.sky_top_color = pal[4]
+	sky_mat.sky_horizon_color = pal[5]
+	sky_mat.ground_horizon_color = pal[5]
+	sky_mat.ground_bottom_color = pal[5].darkened(0.4)
+	sky_mat.sun_angle_max = 0.0
+	PlaceBuilder.glass.set_shader_parameter("albedo", pal[6])
+	if outdoor:
+		env.background_mode = Environment.BG_SKY
+		env.fog_enabled = true
+		env.fog_light_color = pal[5]
+		env.fog_density = 0.004
+		env.fog_sky_affect = 0.0
+	else:
+		env.background_mode = Environment.BG_COLOR
+		env.background_color = Color("#14121c")
+		env.fog_enabled = false
 	if state.slot == 2 and not outdoor:
-		# 晚上在室内：开着灯
-		sun.light_color = Color("#ffe2b8")
+		# 晚上在室内：开着灯，暖色
+		sun.light_color = Color("#ffe6c4")
 		sun.light_energy = 0.45
-		env.ambient_light_color = Color("#d8b890")
-		env.ambient_light_energy = 0.35
+		env.ambient_light_color = Color("#d8c0a0")
+		env.ambient_light_energy = 0.5
 	for l in lamps:
 		l.queue_free()
 	lamps.clear()
 	if state.slot == 2:
-		for pos in place.get_meta("lamps"):
+		for pos in place.get_meta("lamps").slice(0, 4):
 			var o := OmniLight3D.new()
-			o.light_color = Color("#ffcf8a")
-			o.light_energy = 1.1
-			o.omni_range = 6.5
+			o.light_color = Color("#ffd49a")
+			o.light_energy = 1.0 if outdoor else 0.8
+			o.omni_range = 8.0
 			o.position = pos
 			place.add_child(o)
 			lamps.append(o)
@@ -385,76 +553,93 @@ func _play_music() -> void:
 
 
 # ---------- 镜头和走动 ----------
-func _cam_target() -> Vector3:
-	var data: Dictionary = Places.PLACES[state.loc]
-	var sz: Vector2 = data.size
-	var f := cam_focus.global_position
-	var hx := 7.5
-	var hz := 4.0
-	f.x = clampf(f.x, minf(sz.x / 2, hx), maxf(sz.x / 2, sz.x - hx))
-	f.z = clampf(f.z, minf(sz.y / 2, hz), maxf(sz.y / 2, sz.y - hz))
-	var a := deg_to_rad(CAM_PITCH)
-	return Vector3(f.x, 0.6, f.z) + Vector3(0, sin(a), cos(a)) * CAM_DIST
-
-
-func _snap_camera() -> void:
-	cam.position = _cam_target()
-
-
 func _process(delta: float) -> void:
 	if place == null:
 		return
 	if autoplay:
 		_autoplay_step()
-	cam.position = cam.position.lerp(_cam_target(), 1 - exp(-6 * delta))
+	if not busy and not ui.overlay_open():
+		var turn := 0.0
+		if Input.is_physical_key_pressed(KEY_Q):
+			turn -= 1
+		if Input.is_physical_key_pressed(KEY_E):
+			turn += 1
+		if turn != 0:
+			rig.turn(turn * CAM_KEY_SPEED * delta, 0)
 	ui.mini_info = map_info(state.loc)
 	_update_target()
 
 
-func _physics_process(_delta: float) -> void:
+func _physics_process(delta: float) -> void:
 	if busy or ui.overlay_open():
 		player.velocity = Vector3.ZERO
 		me.velocity_hint = Vector3.ZERO
 		return
 	var dir: Vector2 = ui.stick
+	var keys := Vector2.ZERO
 	if Input.is_physical_key_pressed(KEY_LEFT) or Input.is_physical_key_pressed(KEY_A):
-		dir.x -= 1
+		keys.x -= 1
 	if Input.is_physical_key_pressed(KEY_RIGHT) or Input.is_physical_key_pressed(KEY_D):
-		dir.x += 1
+		keys.x += 1
 	if Input.is_physical_key_pressed(KEY_UP) or Input.is_physical_key_pressed(KEY_W):
-		dir.y -= 1
+		keys.y -= 1
 	if Input.is_physical_key_pressed(KEY_DOWN) or Input.is_physical_key_pressed(KEY_S):
-		dir.y += 1
-	if dir.length() > 1:
-		dir = dir.normalized()
-	if dir.length() < 0.15:
-		dir = Vector2.ZERO
-	player.velocity = Vector3(dir.x, 0, dir.y) * SPEED
+		keys.y += 1
+	var speed := RUN_SPEED
+	if keys != Vector2.ZERO:
+		dir = keys.normalized()
+		if Input.is_physical_key_pressed(KEY_SHIFT):
+			speed = WALK_SPEED
+	else:
+		# 摇杆推一半是走，推到底是跑
+		var m := dir.length()
+		if m < 0.15:
+			dir = Vector2.ZERO
+		else:
+			if m < 0.75:
+				speed = WALK_SPEED
+			dir = dir.normalized()
+	var move: Vector3 = rig.right() * dir.x + rig.forward() * -dir.y
+	player.velocity = move * speed
 	player.move_and_slide()
 	player.position.y = 0
 	me.velocity_hint = player.velocity
+	# 往旁边走的时候，镜头慢慢绕到身后（刚手动转过镜头就先不动）
+	if move.length() > 0.1 and rig.now() - rig.last_manual > 1.5:
+		rig.follow_behind(atan2(move.x, move.z), delta * 1.2 * absf(dir.x))
 
 
 func _update_target() -> void:
 	target = null
 	if not busy and not ui.overlay_open():
 		var pp := Vector2(player.position.x, player.position.z)
+		var f := Vector2(sin(me.rotation.y), cos(me.rotation.y))
 		var best := 99.0
+		# 在前方的更优先：背后的东西要靠得很近才算
+		var score := func(d: float, to: Vector2) -> float:
+			var v := to - pp
+			var facing := f.dot(v.normalized()) if v.length() > 0.01 else 1.0
+			return d + (0.0 if facing > 0.3 else 0.8)
 		for who in people:
 			var b: Node3D = people[who].body
-			var d := pp.distance_to(Vector2(b.position.x, b.position.z))
-			if d < TALK_DIST and d < best:
-				best = d
-				target = {"kind": "person", "who": who, "label": "说话", "name": Cast.short_name(who), "pos": b.position + Vector3(0, 2.0, 0)}
+			var bp := Vector2(b.position.x, b.position.z)
+			var d := pp.distance_to(bp)
+			var sc: float = score.call(d, bp)
+			if d < TALK_DIST and sc < TALK_DIST and sc < best:
+				best = sc
+				target = {"kind": "person", "who": who, "label": "说话", "name": Cast.short_name(who),
+					"pos": b.position + Vector3(0, people[who].look.height + 0.25, 0)}
 		for it in place.get_meta("interactables"):
 			var r: Rect2 = it.rect
-			var dx := maxf(maxf(r.position.x - pp.x, 0), pp.x - r.end.x)
-			var dz := maxf(maxf(r.position.y - pp.y, 0), pp.y - r.end.y)
-			var d := Vector2(dx, dz).length()
-			if d < LOOK_DIST and d < best:
-				best = d
+			var near := Vector2(clampf(pp.x, r.position.x, r.end.x), clampf(pp.y, r.position.y, r.end.y))
+			var d := pp.distance_to(near)
+			var sc: float = score.call(d, near) + 0.2
+			if d < LOOK_DIST and sc < LOOK_DIST + 0.2 and sc < best:
+				best = sc
 				target = {"kind": "prop", "id": it.id, "to": it.to, "label": "进入" if it.to != "" else "查看", "name": it.label,
-					"pos": Vector3(r.get_center().x, it.top + 0.45, r.get_center().y)}
+					"pos": Vector3(r.get_center().x, minf(it.top, 2.6) + 0.35, r.get_center().y)}
+	for who in people:
+		people[who].look.show_name(target != null and target.kind == "person" and target.who == who)
 	pointer.visible = target != null and target.kind == "prop"
 	if target != null:
 		pointer.position = target.pos
@@ -466,6 +651,16 @@ func _update_target() -> void:
 
 # ---------- 输入 ----------
 func _unhandled_input(event: InputEvent) -> void:
+	# 转镜头：手机上右边拖动，电脑上按住鼠标拖动
+	if not busy and not ui.overlay_open():
+		if event is InputEventScreenDrag and event.index != ui.stick_touch() \
+				and event.position.x > get_viewport().get_visible_rect().size.x / 2:
+			rig.turn(event.relative.x * CAM_DRAG, event.relative.y * CAM_DRAG * 50)
+			return
+		if event is InputEventMouseMotion and event.device != InputEvent.DEVICE_ID_EMULATION \
+				and event.button_mask & (MOUSE_BUTTON_MASK_LEFT | MOUSE_BUTTON_MASK_RIGHT):
+			rig.turn(event.relative.x * CAM_DRAG, event.relative.y * CAM_DRAG * 50)
+			return
 	if not (event is InputEventKey and event.pressed and not event.echo):
 		return
 	if event.ctrl_pressed or event.meta_pressed or event.alt_pressed:
@@ -477,7 +672,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if busy:
 		return
 	match key:
-		KEY_SPACE, KEY_ENTER, KEY_KP_ENTER, KEY_E:
+		KEY_SPACE, KEY_ENTER, KEY_KP_ENTER, KEY_F:
 			interact()
 		KEY_M:
 			open_atlas()
@@ -530,6 +725,7 @@ func interact() -> void:
 		busy = true
 		await world.run(chat, self)
 		ui.hide_dialog()
+		_end_talk()
 		refresh()
 		busy = false
 
@@ -539,8 +735,7 @@ func talk(who: String) -> void:
 	busy = true
 	ui.set_controls_visible(false)
 	var entry: Dictionary = people[who]
-	entry.look.face(player.global_position)
-	me.face(entry.body.global_position)
+	_face_each_other(who)
 	var chat = world.pick_chat(who, state.loc)
 	if chat:
 		await world.run(chat, self)
@@ -568,6 +763,7 @@ func talk(who: String) -> void:
 			await run_event(evs[i], true)
 			return
 	ui.hide_dialog()
+	_end_talk()
 	refresh()
 	busy = false
 
@@ -654,11 +850,21 @@ func menu_time() -> void:
 func show_line(who: String, mood: String, text: String) -> void:
 	var look: Node3D = me if who == "me" else (people[who].look if people.has(who) else null)
 	if look and mood != "":
-		look.bubble(Cast.MOODS[mood])
+		look.mood(mood)
 	if look and who != "me":
 		look.face(player.global_position)
+		# 换了一个人说话：镜头转过去对着他（还是从玩家角色肩后）
+		if who != _talk_with and rig.focus == player:
+			_face_each_other(who)
+	for w in people:
+		people[w].look.talking = false
+	me.talking = false
+	if look:
+		look.talking = true
 	last_line = [Cast.display_name(who), text]
 	await ui.say(last_line[0], text)
+	if look:
+		look.talking = false
 
 
 func show_choices(texts: Array) -> int:
@@ -678,7 +884,9 @@ func run_command(name: String, args: Array) -> void:
 			music.play(args[0] if args else "")
 		"镜头":
 			var who := Cast.person_id(args[0]) if args else "me"
-			cam_focus = people[who].body if people.has(who) else player
+			rig.end_talk()
+			_talk_with = ""   # 下一句台词重新切过肩镜头
+			rig.focus = people[who].body if people.has(who) else player
 
 
 func toast(text: String) -> void:
@@ -745,8 +953,26 @@ func _screenshot_tour(dir: String) -> void:
 			for who in people:
 				people[who].look.show_mark(true)
 			await shot.call("%d_%s" % [slot, m])
+	# 走一走：摇杆往前推 1 秒，应该沿着镜头方向跑出去，镜头跟上
 	state.slot = 0
+	enter("corridor")
+	var start := player.position
+	busy = false
+	ui.stick = Vector2(0, -1)
+	await get_tree().create_timer(0.9).timeout
+	await shot.call("walk_run")
+	ui.stick = Vector2(0.5, 0)
+	await get_tree().create_timer(0.8).timeout
+	ui.stick = Vector2.ZERO
+	busy = true
+	print("走动测试：从 %s 到 %s" % [start, player.position])
 	enter("classroom")
+	if people.has("xiaoman"):
+		player.position = people.xiaoman.body.position + Vector3(0.6, 0, 1.3)
+		_face_each_other("xiaoman")
+		people.xiaoman.look.talking = true
+		people.xiaoman.look.mood("笑")
+	await get_tree().create_timer(0.8).timeout
 	ui.say("林小满", "早呀。数学卷子别忘了交。黑板上的字，我一会儿还要重写一遍。")
 	await shot.call("ui_dialog")
 	ui.advance()

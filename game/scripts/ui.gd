@@ -196,7 +196,7 @@ func _build_hud() -> void:
 	_act = _button("说话", _emit_act, 26)
 	# 一只手按着摇杆时，另一只手的触摸不会被模拟成鼠标点击，所以直接收触摸
 	_act.gui_input.connect(func(e): if e is InputEventScreenTouch and e.pressed: _emit_act())
-	_anchor(_act, Control.PRESET_BOTTOM_RIGHT, Vector2(-390, -116), Vector2(140, 80))
+	_anchor(_act, Control.PRESET_BOTTOM_RIGHT, Vector2(-420, -116), Vector2(180, 80))
 	var act_style := _panel(YELLOW, 38)
 	_act.add_theme_stylebox_override("normal", act_style)
 	_act.add_theme_stylebox_override("hover", act_style)
@@ -255,6 +255,10 @@ func _stick_move(p: Vector2) -> void:
 	_stick_knob.position = Vector2(53, 53) + v * 56
 
 
+func stick_touch() -> int:
+	return _stick_touch
+
+
 func release_stick() -> void:
 	_stick_touch = -1
 	stick = Vector2.ZERO
@@ -278,7 +282,7 @@ func set_hud(on: bool) -> void:
 
 func set_action(label: String, target_name: String) -> void:
 	_act.visible = label != "" and DisplayServer.is_touchscreen_available()
-	_act.text = label
+	_act.text = label if target_name == "" else "%s·%s" % [label, target_name]
 	if label == "" or DisplayServer.is_touchscreen_available():
 		_act_hint.text = ""
 	else:
@@ -318,15 +322,12 @@ func draw_map(c: Control, info: Dictionary, big: bool) -> void:
 	var o := Vector2((W - sz.x * s) / 2, (H - sz.y * s) / 2)
 	c.draw_rect(Rect2(o, sz * s), Color(data.floor).darkened(0.1))
 	for p in data.props:
-		var box: Vector2
-		if p.has("box"):
-			box = Vector2(p.box.x, p.box.z)
-		else:
-			var sc = p.get("s", 1.0)
-			var k: float = sc.x if sc is Vector3 else sc
-			box = Vector2(0.9, 0.9) * k * 1.4
-		var r := Rect2(o + (Vector2(p.x, p.z) - box / 2) * s, (box * s).max(Vector2(3, 3)))
-		if r.position.y + r.size.y < o.y - 1 or r.position.y > o.y + sz.y * s + 1:
+		if p.k in ["window", "building"] or (p.k == "box" and p.get("solid", true) == false and p.box.y < 0.1):
+			continue
+		var fp := Places.footprint(p, sz)
+		var r := Rect2(o + fp.position * s, (fp.size * s).max(Vector2(3, 3)))
+		r = r.intersection(Rect2(o, sz * s))
+		if r.size.x <= 0 or r.size.y <= 0:
 			continue
 		var is_exit: bool = p.has("to")
 		c.draw_rect(r, YELLOW if is_exit else Color(0.16, 0.12, 0.24, 0.6))
@@ -343,9 +344,22 @@ func draw_map(c: Control, info: Dictionary, big: bool) -> void:
 			c.draw_string_outline(get_theme_font(c), o + p.pos * s + Vector2(-30, -12), name, HORIZONTAL_ALIGNMENT_CENTER, 60, 15, 4, Color(0, 0, 0, 0.7))
 			c.draw_string(get_theme_font(c), o + p.pos * s + Vector2(-30, -12), name, HORIZONTAL_ALIGNMENT_CENTER, 60, 15, Color.WHITE)
 	if info.has("player"):
+		var pp: Vector2 = o + info.player * s
+		# 镜头看的方向：一个淡淡的扇形
+		var cy: float = info.get("cam", 0.0)
+		var look := Vector2(-sin(cy), -cos(cy))
+		var fan := PackedVector2Array([pp])
+		for i in 9:
+			fan.append(pp + look.rotated(deg_to_rad(-35 + i * 70.0 / 8)) * (46.0 if big else 30.0))
+		c.draw_colored_polygon(fan, Color(1, 1, 1, 0.16))
 		var pulse := (sin(Time.get_ticks_msec() / 220.0) + 1) / 2
-		c.draw_circle(o + info.player * s, (9.0 if big else 6.0) + pulse * 5, Color(Cast.ME_COLOR, 0.35 - pulse * 0.25))
+		c.draw_circle(pp, (9.0 if big else 6.0) + pulse * 5, Color(Cast.ME_COLOR, 0.35 - pulse * 0.25))
 		dot.call(info.player, Cast.ME_COLOR, 7.0 if big else 5.0)
+		# 朝向的小箭头
+		var fy: float = info.get("facing", 0.0)
+		var fd := Vector2(sin(fy), cos(fy))
+		var tip := pp + fd * (13.0 if big else 10.0)
+		c.draw_colored_polygon(PackedVector2Array([tip, pp + fd.rotated(2.5) * 6, pp + fd.rotated(-2.5) * 6]), Color.WHITE)
 
 
 func get_theme_font(c: Control) -> Font:
@@ -492,7 +506,7 @@ func handle_key(key: Key) -> bool:
 				_select_choice((_choice_sel + _choice_buttons.size() - 1) % _choice_buttons.size())
 			KEY_DOWN, KEY_S:
 				_select_choice((_choice_sel + 1) % _choice_buttons.size())
-			KEY_SPACE, KEY_ENTER, KEY_KP_ENTER, KEY_E:
+			KEY_SPACE, KEY_ENTER, KEY_KP_ENTER, KEY_F:
 				_pick(_choice_sel)
 			_:
 				var n := key - KEY_1
@@ -500,7 +514,7 @@ func handle_key(key: Key) -> bool:
 					_pick(n)
 		return true
 	if _dialog.visible and _waiting:
-		if key in [KEY_SPACE, KEY_ENTER, KEY_KP_ENTER, KEY_E]:
+		if key in [KEY_SPACE, KEY_ENTER, KEY_KP_ENTER, KEY_F]:
 			advance()
 		return true
 	return false
@@ -548,7 +562,7 @@ func _build_misc() -> void:
 	top.add_child(_rotate)
 
 
-func toast(text: String) -> void:
+func toast(text: String, secs := 2.4) -> void:
 	var p := PanelContainer.new()
 	p.add_theme_stylebox_override("panel", _panel(Color(0.12, 0.1, 0.2, 0.92), 10, YELLOW, 1))
 	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -557,7 +571,7 @@ func toast(text: String) -> void:
 	p.add_child(l)
 	_toast_box.add_child(p)
 	var tw := create_tween()
-	tw.tween_interval(2.4)
+	tw.tween_interval(secs)
 	tw.tween_property(p, "modulate:a", 0.0, 0.5)
 	tw.tween_callback(p.queue_free)
 
@@ -758,7 +772,7 @@ func atlas(places: Array, info_for: Callable, subtitle: String) -> String:
 				select.call((sel[0] + 1) % places.size())
 			KEY_UP, KEY_W:
 				select.call((sel[0] + places.size() - 1) % places.size())
-			KEY_ENTER, KEY_KP_ENTER, KEY_SPACE, KEY_E:
+			KEY_ENTER, KEY_KP_ENTER, KEY_SPACE, KEY_F:
 				_atlas_done.emit(places[sel[0]].map)
 			KEY_M, KEY_ESCAPE:
 				_atlas_done.emit("")
@@ -943,7 +957,7 @@ func card(title: String, lines: Array, buttons: Array):
 		if first == null:
 			first = btn
 	var on_key := func(key: Key):
-		if key in [KEY_ENTER, KEY_KP_ENTER, KEY_SPACE, KEY_E]:
+		if key in [KEY_ENTER, KEY_KP_ENTER, KEY_SPACE, KEY_F]:
 			_card_done.emit(buttons[0][1])
 	_open_overlay(bg, on_key)
 	var value = await _card_done
