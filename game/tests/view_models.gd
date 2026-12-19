@@ -30,16 +30,17 @@ func _run() -> void:
 	env.background_mode = Environment.BG_COLOR
 	env.background_color = Color("#bcd2e8")
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color("#c8c4dc")
-	env.ambient_light_energy = 0.6
+	env.ambient_light_color = Color("#e6ebf6")
+	env.ambient_light_energy = 0.66
 	var we := WorldEnvironment.new()
 	we.environment = env
 	stage.add_child(we)
 	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-40, -35, 0)
-	sun.light_energy = 0.7
+	sun.light_energy = 0.11   # 和游戏里早上的室外一样；再大脸就白了
 	sun.shadow_enabled = true
 	stage.add_child(sun)
+	RenderingServer.global_shader_parameter_set("key_light", Vector3(0.035, 0.034, 0.032))   # 人物柔光，同样照早上的室外
 	var floor := MeshInstance3D.new()
 	var pm := PlaneMesh.new()
 	pm.size = Vector2(20, 20)
@@ -126,17 +127,15 @@ func _run() -> void:
 # 手机里的头像：每个人拍一张脸，裁成方形
 func _avatars(people: Array, ids: Array, cam: Camera3D) -> void:
 	DirAccess.make_dir_recursive_absolute("res://assets/avatars")
-	cam.fov = 20
+	cam.fov = 15
 	for i in people.size():
 		if ids[i].begins_with("student"):
 			continue
 		var p: Node3D = people[i]
 		for q in people:
 			q.visible = q == p
-		p.mood("笑")
-		p.bubble("")
 		cam.position = p.position + Vector3(0.25, p.height - 0.1, 1.45)
-		cam.look_at(p.position + Vector3(0, p.height - 0.16, 0))
+		cam.look_at(p.position + Vector3(0, p.height - 0.15, 0))
 		await create_timer(0.4).timeout
 		await RenderingServer.frame_post_draw
 		var img: Image = root.get_viewport().get_texture().get_image()

@@ -21,10 +21,32 @@ uniform float spec : hint_range(0.0, 2.0) = 0.0;                    // 头发高
 uniform float spec_size : hint_range(0.0, 1.0) = 0.9;
 uniform float emission_amount = 0.0;                                // 发光（窗户、灯）
 uniform float receive_shadow : hint_range(0.0, 1.0) = 1.0;          // 脸上不要被头发的影子弄花
+uniform float hemi : hint_range(0.0, 1.0) = 0.0;                    // 场景：朝下的面暗一点，方块才分得出面
+// 室内的尺寸（宽、高、深），室外是 0。墙角、地脚压暗一点，房间才有体积（place_builder.gd 设置）
+global uniform vec3 room_size;
+// 人物身上固定的一点柔光（main.gd 按时段设置颜色）：太阳照不到的室内，脸和衣服也有明暗
+global uniform vec3 key_light;
+uniform float key : hint_range(0.0, 1.0) = 0.0;
 
-// 顶点颜色是按 sRGB 存的，Godot 不会自动转，要和 albedo（source_color）一样换成线性的，颜色才对得上
-vec3 srgb_to_linear(vec3 c) {
-	return mix(pow((c + vec3(0.055)) * (1.0 / 1.055), vec3(2.4)), c * (1.0 / 12.92), lessThan(c, vec3(0.04045)));
+varying vec3 world_pos;
+varying vec3 world_normal;
+
+void vertex() {
+	world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	world_normal = normalize(mat3(MODEL_MATRIX) * NORMAL);
+}
+
+float corner(float d) {
+	return 1.0 - 0.3 * exp(-max(d, 0.0) * 3.2);
+}
+
+float room_ao() {
+	if (room_size.x < 0.1) {
+		return 1.0;
+	}
+	vec3 n = abs(world_normal);
+	vec3 d = min(world_pos, room_size - world_pos);
+	return mix(corner(d.x), 1.0, n.x) * mix(corner(d.y), 1.0, n.y) * mix(corner(d.z), 1.0, n.z);
 }
 
 void fragment() {
@@ -33,10 +55,14 @@ void fragment() {
 		c *= texture(tex, (atlas_cell + UV * uv_scale) / atlas_grid);
 	}
 	if (use_vcolor) {
-		c.rgb *= srgb_to_linear(COLOR.rgb);
+		c.rgb *= COLOR.rgb;   // 引擎读进来时已经换成线性的了，不要再转一次
+	}
+	if (hemi > 0.0) {
+		c.rgb *= mix(1.0 - 0.16 * hemi, 1.0, world_normal.y * 0.5 + 0.5) * mix(1.0, 0.9, hemi * abs(world_normal.x)) * room_ao();
 	}
 	ALBEDO = c.rgb * shade.rgb;
-	EMISSION = c.rgb * emission_amount;
+	float k = mix(dot(normalize(world_normal), normalize(vec3(0.5, 0.75, 0.45))), 0.6, flat_light);
+	EMISSION = c.rgb * (emission_amount + key * key_light * smoothstep(band - 0.5 - soft, band - 0.5 + soft, k));
 	ROUGHNESS = 1.0;
 	SPECULAR = 0.0;
 }
@@ -45,8 +71,12 @@ void light() {
 	float ndl = dot(NORMAL, LIGHT);
 	ndl = mix(ndl, 0.6, flat_light);
 	float lit = smoothstep(band - 0.5 - soft, band - 0.5 + soft, ndl);
-	float att = mix(1.0, smoothstep(0.3, 0.7, ATTENUATION), receive_shadow);
-	float l = min(lit, att);
+	// 不接影子的部位（脸）：在室外就当晒得到太阳，在室内就当晒不到
+	float att = mix(room_size.x < 0.1 ? 1.0 : 0.0, smoothstep(0.3, 0.7, ATTENUATION), receive_shadow);
+	if (!LIGHT_IS_DIRECTIONAL) {
+		att = ATTENUATION;   // 灯：离得越远越暗
+	}
+	float l = lit * att;
 	DIFFUSE_LIGHT += LIGHT_COLOR * l / shade.rgb / PI;
 	// 迎光一侧的亮边
 	float fres = 1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0);

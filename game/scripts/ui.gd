@@ -8,18 +8,18 @@ signal advanced
 signal picked(index: int)
 signal button(name: String)   # "map" "phone" "time" "act" "skip_guide"
 
-const BG := Color(0.078, 0.07, 0.11, 0.9)
-const LINE := Color("#6d5f8f")
-const YELLOW := Color("#ffd166")
-const BLUE := Color("#3b57a3")
 const CHAR_PER_SEC := 38.0
+# 新外观：白纸、校服藏青、批改红。（手机、大地图、横幅、标题还是旧的配色，以后一起换）
+const PAPER := Color("#ffffff")
+const INK := Color("#1c2747")
+const INK_DIM := Color("#76809a")
+const RED := Color("#d93a32")
+const RULE := Color("#d5dbe6")
+const PALE := Color("#e6ecf7")        # 选中、悬停时的淡蓝底
+const DESK := Color("#eef1f6")        # 全屏界面的底色
+const SLANT := 0.22        # 斜切的角度
 # 手机屏幕里的颜色（浅色）
-const PH_BG := Color("#f1f1f4")
-const PH_TEXT := Color("#1f1d29")
-const PH_DIM := Color("#8d8b99")
-const PH_RED := Color("#e8413c")
 const PH_GREEN := Color("#9be37a")
-const PH_LINE := Color("#dedde4")
 
 var stick := Vector2.ZERO
 var mini_info := {}   # 小地图要画的：{map, people: [{who, pos}], player: Vector2}
@@ -27,11 +27,12 @@ var mini_info := {}   # 小地图要画的：{map, people: [{who, pos}], player:
 var _root: Control
 var _hud: Control
 var _cal_week: Label
-var _cal_slot: Label
 var _cal_where: Label
 var _cal_left: Label
-var _dots: Array[ColorRect] = []
-var _cal_bar: ColorRect
+var _cal_slots: Array[Label] = []
+var _cal_ring: Control      # 现在的时段上画的红圈
+var _cal_slot := -1
+var _ring_t := 1.0          # 红圈画到几成
 var _phone_badge: Label
 var _mini: Control
 var _hud_buttons: Control
@@ -43,6 +44,8 @@ var _stick_touch := -1
 
 var _dialog: PanelContainer
 var _speaker: Label
+var _name_tag: PanelContainer
+var _next: Control          # 这句说完了的红色小三角
 var _line: Label
 var _choices: VBoxContainer
 var _tap: Control
@@ -79,7 +82,7 @@ func _ready() -> void:
 
 
 # ---------- 外观 ----------
-static func _panel(color := BG, radius := 12, border := Color.TRANSPARENT, bw := 0) -> StyleBoxFlat:
+static func _panel(color := PAPER, radius := 2, border := Color.TRANSPARENT, bw := 0) -> StyleBoxFlat:
 	var s := StyleBoxFlat.new()
 	s.bg_color = color
 	s.set_corner_radius_all(radius)
@@ -97,16 +100,36 @@ func _make_theme() -> Theme:
 	t.default_font_size = 22
 	t.set_stylebox("panel", "PanelContainer", _panel())
 	t.set_stylebox("panel", "Panel", _panel())
-	t.set_stylebox("normal", "Button", _panel(Color("#2d2742"), 10, LINE, 1))
-	t.set_stylebox("hover", "Button", _panel(Color("#443a63"), 10, LINE, 1))
-	t.set_stylebox("pressed", "Button", _panel(Color("#443a63"), 10, YELLOW, 2))
+	t.set_stylebox("normal", "Button", _panel(PAPER, 2, RULE, 1))
+	t.set_stylebox("hover", "Button", _panel(PALE, 2, INK, 1))
+	t.set_stylebox("pressed", "Button", _panel(PALE, 2, RED, 2))
 	t.set_stylebox("focus", "Button", StyleBoxEmpty.new())
-	t.set_stylebox("disabled", "Button", _panel(Color("#2d2742", 0.5), 10, LINE, 1))
-	t.set_color("font_color", "Button", Color.WHITE)
-	t.set_color("font_hover_color", "Button", Color.WHITE)
-	t.set_color("font_pressed_color", "Button", YELLOW)
+	t.set_stylebox("disabled", "Button", _panel(Color(PAPER, 0.5), 2, RULE, 1))
+	t.set_color("font_color", "Button", INK)
+	t.set_color("font_hover_color", "Button", INK)
+	t.set_color("font_pressed_color", "Button", RED)
 	t.set_color("font_color", "Label", Color.WHITE)
 	return t
+
+
+# 白纸面板：直角、斜切，底下一道淡淡的影子
+static func _sheet(color := PAPER, slant := 0.0, shadow := true) -> StyleBoxFlat:
+	var s := _panel(color, 2)
+	s.skew = Vector2(slant, 0)
+	s.anti_aliasing_size = 0.6
+	if shadow:
+		s.shadow_color = Color(0.08, 0.12, 0.25, 0.22)
+		s.shadow_size = 7
+		s.shadow_offset = Vector2(0, 3)
+	return s
+
+
+# 粗体：用同一个字体描粗，不用再多带一个字体文件
+func _bold(l: Control, amount := 0.7) -> void:
+	var f := FontVariation.new()
+	f.base_font = preload("res://assets/fonts/NotoSansSC-Game.otf")
+	f.variation_embolden = amount
+	l.add_theme_font_override("font", f)
 
 
 # 贴边放置：按锚点预设，再用 offset 定位（不能直接设 position，父节点还没有尺寸）
@@ -142,59 +165,79 @@ func _build_hud() -> void:
 	_hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(_hud)
 
-	# 左上角日历
+	# 左上角：一页撕历。左边是剩下的天数，右边是日期、地点和三个时段
 	var cal := PanelContainer.new()
-	cal.position = Vector2(16, 14)
-	cal.custom_minimum_size = Vector2(250, 0)
+	cal.position = Vector2(20, 16)
+	var cs := _sheet()
+	cs.content_margin_left = 0
+	cs.content_margin_top = 0
+	cs.content_margin_bottom = 0
+	cs.content_margin_right = 18
+	cal.add_theme_stylebox_override("panel", cs)
+	cal.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hud.add_child(cal)
 	var cal_row := HBoxContainer.new()
+	cal_row.add_theme_constant_override("separation", 16)
 	cal.add_child(cal_row)
-	_cal_bar = ColorRect.new()
-	_cal_bar.custom_minimum_size = Vector2(5, 0)
-	_cal_bar.color = Cast.ME_COLOR
-	cal_row.add_child(_cal_bar)
-	var cal_box := VBoxContainer.new()
-	cal_box.add_theme_constant_override("separation", 0)
-	cal_row.add_child(cal_box)
+	var left := PanelContainer.new()
+	var ls := _sheet(INK, 0.0, false)
+	ls.content_margin_left = 14
+	ls.content_margin_right = 14
+	ls.content_margin_top = 2
+	ls.content_margin_bottom = 8
+	left.add_theme_stylebox_override("panel", ls)
+	cal_row.add_child(left)
+	var lv := VBoxContainer.new()
+	lv.add_theme_constant_override("separation", -8)
+	left.add_child(lv)
+	_cal_left = _label("", 46, PAPER)
+	_cal_left.custom_minimum_size = Vector2(58, 0)
+	_cal_left.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_bold(_cal_left, 1.0)
+	lv.add_child(_cal_left)
+	var lt := _label("天后毕业", 14, Color(1, 1, 1, 0.8))
+	lt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lv.add_child(lt)
+	var rv := VBoxContainer.new()
+	rv.add_theme_constant_override("separation", 2)
+	rv.alignment = BoxContainer.ALIGNMENT_CENTER
+	cal_row.add_child(rv)
 	var top := HBoxContainer.new()
-	top.add_theme_constant_override("separation", 10)
-	cal_box.add_child(top)
-	_cal_week = _label("", 26)
+	top.add_theme_constant_override("separation", 12)
+	rv.add_child(top)
+	_cal_week = _label("", 22, INK)
+	_bold(_cal_week)
 	top.add_child(_cal_week)
-	_cal_slot = _label("", 20, YELLOW)
-	_cal_slot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	top.add_child(_cal_slot)
-	var dots := HBoxContainer.new()
-	dots.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	for i in 3:
-		var d := ColorRect.new()
-		d.custom_minimum_size = Vector2(10, 10)
-		dots.add_child(d)
-		_dots.append(d)
-	top.add_child(dots)
-	var bottom := HBoxContainer.new()
-	bottom.add_theme_constant_override("separation", 14)
-	cal_box.add_child(bottom)
-	_cal_where = _label("", 17, Color("#cfc8e6"))
-	bottom.add_child(_cal_where)
-	_cal_left = _label("", 17, Color("#cfc8e6"))
-	bottom.add_child(_cal_left)
+	_cal_where = _label("", 16, INK_DIM)
+	_cal_where.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	top.add_child(_cal_where)
+	var slots := HBoxContainer.new()
+	slots.add_theme_constant_override("separation", 14)
+	rv.add_child(slots)
+	for n in Cast.SLOT_NAMES:
+		var sl := _label(n, 17, INK_DIM)
+		slots.add_child(sl)
+		_cal_slots.append(sl)
+	_cal_ring = Control.new()
+	_cal_ring.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_cal_ring.draw.connect(_draw_ring)
+	_hud.add_child(_cal_ring)
 
 	# 右上角按钮
 	var btns := HBoxContainer.new()
 	_anchor(btns, Control.PRESET_TOP_RIGHT, Vector2(-16, 14), Vector2.ZERO)
 	_hud_buttons = btns
 	btns.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	btns.add_theme_constant_override("separation", 8)
+	btns.add_theme_constant_override("separation", 10)
 	_hud.add_child(btns)
-	btns.add_child(_button("地图 M", func(): button.emit("map"), 19))
-	var phone := _button("手机 P", func(): button.emit("phone"), 19)
+	btns.add_child(_icon_button("map", "地图", "M"))
+	var phone := _icon_button("phone", "手机", "P")
 	btns.add_child(phone)
-	_phone_badge = _label("●", 16, Color("#ff6b6b"))
-	_phone_badge.position = Vector2(-4, -8)
+	_phone_badge = _label("●", 18, RED)
+	_phone_badge.position = Vector2(46, -10)
 	_phone_badge.visible = false
 	phone.add_child(_phone_badge)
-	btns.add_child(_button("时间 T", func(): button.emit("time"), 19))
+	btns.add_child(_icon_button("time", "时间", "T"))
 
 	# 右下角小地图
 	_mini = Control.new()
@@ -208,15 +251,17 @@ func _build_hud() -> void:
 	# 一只手按着摇杆时，另一只手的触摸不会被模拟成鼠标点击，所以直接收触摸
 	_act.gui_input.connect(func(e): if e is InputEventScreenTouch and e.pressed: _emit_act())
 	_anchor(_act, Control.PRESET_BOTTOM_RIGHT, Vector2(-420, -116), Vector2(180, 80))
-	var act_style := _panel(YELLOW, 38)
+	var act_style := _sheet(INK, SLANT)
 	_act.add_theme_stylebox_override("normal", act_style)
 	_act.add_theme_stylebox_override("hover", act_style)
-	_act.add_theme_stylebox_override("pressed", _panel(YELLOW.darkened(0.15), 38))
-	_act.add_theme_color_override("font_color", Color("#2a2238"))
-	_act.add_theme_color_override("font_hover_color", Color("#2a2238"))
+	_act.add_theme_stylebox_override("pressed", _sheet(RED, SLANT))
+	for k in ["font_color", "font_hover_color", "font_pressed_color"]:
+		_act.add_theme_color_override(k, PAPER)
 	_act.visible = false
 	_hud.add_child(_act)
-	_act_hint = _label("", 18, Color(1, 1, 1, 0.75))
+	_act_hint = _label("", 19, PAPER)
+	_act_hint.add_theme_color_override("font_outline_color", Color(INK, 0.85))
+	_act_hint.add_theme_constant_override("outline_size", 8)
 	_anchor(_act_hint, Control.PRESET_CENTER_BOTTOM, Vector2(-250, -52), Vector2(500, 32))
 	_act_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_hud.add_child(_act_hint)
@@ -237,7 +282,12 @@ func _build_hud() -> void:
 
 	# 新手引导：屏幕上方的一条提示，做到了才换下一条
 	_guide = PanelContainer.new()
-	_guide.add_theme_stylebox_override("panel", _panel(Color(0.12, 0.1, 0.2, 0.94), 12, YELLOW, 2))
+	var gs := _sheet(Color(PAPER, 0.97))
+	gs.border_color = RED
+	gs.border_width_left = 6
+	gs.content_margin_left = 22
+	gs.content_margin_bottom = 12
+	_guide.add_theme_stylebox_override("panel", gs)
 	_anchor(_guide, Control.PRESET_CENTER_TOP, Vector2(-250, 112), Vector2(500, 0))
 	_guide.visible = false
 	_hud.add_child(_guide)
@@ -246,11 +296,12 @@ func _build_hud() -> void:
 	_guide.add_child(gv)
 	var gh := HBoxContainer.new()
 	gv.add_child(gh)
-	_guide_step = _label("", 16, YELLOW)
+	_guide_step = _label("", 16, RED)
+	_bold(_guide_step)
 	_guide_step.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	gh.add_child(_guide_step)
 	gh.add_child(_button("跳过引导", func(): button.emit("skip_guide"), 14))
-	_guide_text = _label("", 21)
+	_guide_text = _label("", 21, INK)
 	_guide_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_guide_text.custom_minimum_size = Vector2(470, 0)
 	gv.add_child(_guide_text)
@@ -305,13 +356,59 @@ func release_stick() -> void:
 
 func update_hud(weekday: int, slot: int, where: String, left: int, unread: int) -> void:
 	_cal_week.text = "%s %s" % [Cast.date_text(left), Cast.WEEK[weekday]]
-	_cal_slot.text = Cast.SLOT_NAMES[slot]
+	_cal_week.add_theme_color_override("font_color", RED if weekday >= 5 else INK)   # 周末是红字，和日历一样
 	_cal_where.text = where
-	_cal_left.text = "距离毕业 %d 天" % left
-	_cal_bar.color = Color("#ff8fa3") if weekday >= 5 else Cast.ME_COLOR
+	_cal_left.text = str(left)
 	for i in 3:
-		_dots[i].color = YELLOW if i == slot else Color(1, 1, 1, 0.25)
+		_cal_slots[i].add_theme_color_override("font_color", INK if i == slot else Color(INK_DIM, 0.65))
+	if slot != _cal_slot:
+		_cal_slot = slot
+		_ring_t = 0.0
 	_phone_badge.visible = unread > 0
+
+
+# 像老师批改那样，用红笔把现在的时段圈起来：不太圆，收笔超出去一点
+func _draw_ring() -> void:
+	if _cal_slot < 0:
+		return
+	var l := _cal_slots[_cal_slot]
+	var c := l.global_position - _cal_ring.global_position + l.size / 2
+	var r := Vector2(l.size.x / 2 + 8, l.size.y / 2 - 1)
+	var pts := PackedVector2Array()
+	var n := int(44 * _ring_t)
+	for i in n + 1:
+		var a := -2.5 + TAU * 1.1 * i / 44.0
+		var k := 1.0 + 0.09 * sin(a * 1.5 + _cal_slot) - 0.05 * i / 44.0
+		pts.append(c + Vector2(cos(a) * r.x, sin(a) * r.y) * k)
+	if pts.size() > 1:
+		_cal_ring.draw_polyline(pts, RED, 2.2, true)
+
+
+# 右上角的图标按钮：斜切白底，图标是线条画的，右下角写着快捷键
+func _icon_button(id: String, tip: String, key: String) -> Button:
+	var b := _button("", func(): button.emit(id))
+	b.custom_minimum_size = Vector2(64, 60)
+	b.add_theme_stylebox_override("normal", _sheet(PAPER, SLANT * 0.5))
+	b.add_theme_stylebox_override("hover", _sheet(Color("#e6ecf7"), SLANT * 0.5))
+	b.add_theme_stylebox_override("pressed", _sheet(Color("#cbd6ea"), SLANT * 0.5))
+	var touch := DisplayServer.is_touchscreen_available()
+	b.draw.connect(func():
+		var o := Vector2(32, 22)
+		match id:
+			"map":   # 三折的地图
+				for i in 3:
+					var x := -14.0 + i * 9.5
+					var d := 3.0 if i % 2 else 0.0
+					b.draw_polyline(PackedVector2Array([o + Vector2(x, -9 + d), o + Vector2(x + 9.5, -6 - d), o + Vector2(x + 9.5, 12 - d), o + Vector2(x, 9 + d), o + Vector2(x, -9 + d)]), INK, 2.0, true)
+			"phone":
+				b.draw_rect(Rect2(o + Vector2(-8, -13), Vector2(16, 27)), INK, false, 2.0)
+				b.draw_line(o + Vector2(-3, 10), o + Vector2(3, 10), INK, 2.0)
+			"time":
+				b.draw_arc(o, 12.5, 0, TAU, 32, INK, 2.0, true)
+				b.draw_polyline(PackedVector2Array([o + Vector2(0, -7), o, o + Vector2(5, 3)]), INK, 2.0, true)
+		var f := b.get_theme_font("font")
+		b.draw_string(f, Vector2(0, 53), tip if touch else "%s %s" % [tip, key], HORIZONTAL_ALIGNMENT_CENTER, 64, 13, INK_DIM))
+	return b
 
 
 func set_hud(on: bool) -> void:
@@ -335,7 +432,13 @@ func set_controls_visible(on: bool) -> void:
 		_act_hint.text = ""
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	if _ring_t < 1.0 and _hud.visible:
+		_ring_t = minf(1.0, _ring_t + delta * 2.2)
+	_cal_ring.queue_redraw()
+	_next.visible = _dialog.visible and _waiting and not _typing
+	if _next.visible:
+		_next.queue_redraw()
 	# 对话和全屏界面打开时，小地图和右上角按钮让位
 	var calm := not _dialog.visible and _overlay == null
 	_mini.visible = calm
@@ -353,14 +456,14 @@ func draw_map(c: Control, info: Dictionary, big: bool) -> void:
 	var data: Dictionary = Places.PLACES[info.map]
 	var W := c.size.x
 	var H := c.size.y
-	c.draw_style_box(_panel(BG, 10, LINE, 2), Rect2(Vector2.ZERO, c.size))
+	c.draw_style_box(_sheet(Color(PAPER, 1.0 if big else 0.92)), Rect2(Vector2.ZERO, c.size))
 	var pad := 26.0 if big else 10.0
 	var sz: Vector2 = data.size
 	var s := minf((W - pad * 2) / sz.x, (H - pad * 2) / sz.y)
 	var o := Vector2((W - sz.x * s) / 2, (H - sz.y * s) / 2)
-	c.draw_rect(Rect2(o, sz * s), Color(data.floor).darkened(0.1))
+	c.draw_rect(Rect2(o, sz * s), DESK)
 	for p in data.props:
-		if p.k in ["window", "building"] or (p.k == "box" and p.get("solid", true) == false and p.box.y < 0.1):
+		if p.k in ["window", "building", "decor"] or (p.k == "box" and p.get("solid", true) == false and p.box.y < 0.1):
 			continue
 		var fp := Places.footprint(p, sz)
 		var r := Rect2(o + fp.position * s, (fp.size * s).max(Vector2(3, 3)))
@@ -368,10 +471,12 @@ func draw_map(c: Control, info: Dictionary, big: bool) -> void:
 		if r.size.x <= 0 or r.size.y <= 0:
 			continue
 		var is_exit: bool = p.has("to")
-		c.draw_rect(r, YELLOW if is_exit else Color(0.16, 0.12, 0.24, 0.6))
+		c.draw_rect(r, RED if is_exit else Color("#b9c4d8"))
 		if big and is_exit:
-			c.draw_string(get_theme_font(c), r.get_center() + Vector2(-40, 6), p.label, HORIZONTAL_ALIGNMENT_CENTER, 80, 15, Color("#2a2238"))
-	c.draw_rect(Rect2(o, sz * s), Color(1, 1, 1, 0.85), false, 2)
+			var at := (r.get_center() + Vector2(0, 6)).clamp(o + Vector2(62, 44), o + sz * s - Vector2(62, 32))   # 写在房间里面，不压着边框
+			c.draw_string_outline(get_theme_font(c), at - Vector2(40, 0), p.label, HORIZONTAL_ALIGNMENT_CENTER, 80, 15, 5, PAPER)
+			c.draw_string(get_theme_font(c), at - Vector2(40, 0), p.label, HORIZONTAL_ALIGNMENT_CENTER, 80, 15, INK)
+	c.draw_rect(Rect2(o, sz * s), INK, false, 2)
 	var dot := func(pos: Vector2, color: Color, r: float):
 		c.draw_circle(o + pos * s, r, color)
 		c.draw_arc(o + pos * s, r, 0, TAU, 16, Color.WHITE, 1.5)
@@ -379,8 +484,8 @@ func draw_map(c: Control, info: Dictionary, big: bool) -> void:
 		dot.call(p.pos, Cast.PEOPLE[p.who].color, 7.0 if big else 4.5)
 		if big:
 			var name: String = Cast.short_name(p.who)
-			c.draw_string_outline(get_theme_font(c), o + p.pos * s + Vector2(-30, -12), name, HORIZONTAL_ALIGNMENT_CENTER, 60, 15, 4, Color(0, 0, 0, 0.7))
-			c.draw_string(get_theme_font(c), o + p.pos * s + Vector2(-30, -12), name, HORIZONTAL_ALIGNMENT_CENTER, 60, 15, Color.WHITE)
+			c.draw_string_outline(get_theme_font(c), o + p.pos * s + Vector2(-30, -12), name, HORIZONTAL_ALIGNMENT_CENTER, 60, 15, 5, PAPER)
+			c.draw_string(get_theme_font(c), o + p.pos * s + Vector2(-30, -12), name, HORIZONTAL_ALIGNMENT_CENTER, 60, 15, INK)
 	if info.has("player"):
 		var pp: Vector2 = o + info.player * s
 		# 镜头看的方向：一个淡淡的扇形
@@ -389,7 +494,7 @@ func draw_map(c: Control, info: Dictionary, big: bool) -> void:
 		var fan := PackedVector2Array([pp])
 		for i in 9:
 			fan.append(pp + look.rotated(deg_to_rad(-35 + i * 70.0 / 8)) * (46.0 if big else 30.0))
-		c.draw_colored_polygon(fan, Color(1, 1, 1, 0.16))
+		c.draw_colored_polygon(fan, Color(INK, 0.12))
 		var pulse := (sin(Time.get_ticks_msec() / 220.0) + 1) / 2
 		c.draw_circle(pp, (9.0 if big else 6.0) + pulse * 5, Color(Cast.ME_COLOR, 0.35 - pulse * 0.25))
 		dot.call(info.player, Cast.ME_COLOR, 7.0 if big else 5.0)
@@ -397,7 +502,7 @@ func draw_map(c: Control, info: Dictionary, big: bool) -> void:
 		var fy: float = info.get("facing", 0.0)
 		var fd := Vector2(sin(fy), cos(fy))
 		var tip := pp + fd * (13.0 if big else 10.0)
-		c.draw_colored_polygon(PackedVector2Array([tip, pp + fd.rotated(2.5) * 6, pp + fd.rotated(-2.5) * 6]), Color.WHITE)
+		c.draw_colored_polygon(PackedVector2Array([tip, pp + fd.rotated(2.5) * 6, pp + fd.rotated(-2.5) * 6]), INK)
 
 
 func get_theme_font(c: Control) -> Font:
@@ -417,26 +522,55 @@ func _build_dialog() -> void:
 	_root.add_child(_tap)
 
 	_dialog = PanelContainer.new()
-	_dialog.add_theme_stylebox_override("panel", _panel(Color(0.078, 0.07, 0.11, 0.95), 14, LINE, 2))
-	_anchor(_dialog, Control.PRESET_CENTER_BOTTOM, Vector2(-430, -166), Vector2(860, 150))
+	var ds := _sheet(Color(PAPER, 0.96))
+	ds.border_color = INK
+	ds.border_width_bottom = 4
+	ds.content_margin_left = 40
+	ds.content_margin_right = 48
+	ds.content_margin_top = 34
+	ds.content_margin_bottom = 18
+	_dialog.add_theme_stylebox_override("panel", ds)
+	_anchor(_dialog, Control.PRESET_CENTER_BOTTOM, Vector2(-430, -172), Vector2(860, 150))
 	_dialog.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	_dialog.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_dialog.visible = false
 	_root.add_child(_dialog)
-	var box := VBoxContainer.new()
-	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_dialog.add_child(box)
-	_speaker = _label("", 21, YELLOW)
-	box.add_child(_speaker)
-	_line = _label("", 25)
+	_line = _label("", 25, INK)
 	_line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_line.custom_minimum_size = Vector2(820, 0)
-	box.add_child(_line)
+	_line.custom_minimum_size = Vector2(772, 0)
+	_line.vertical_alignment = VERTICAL_ALIGNMENT_TOP
+	_line.size_flags_vertical = Control.SIZE_FILL
+	_line.add_theme_constant_override("line_spacing", 6)
+	_dialog.add_child(_line)
+	# 名牌和小三角骑在对话框边上，不参与排版
+	var deco := Control.new()
+	deco.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_dialog.add_child(deco)
+	_name_tag = PanelContainer.new()
+	_name_tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var ns := _sheet(INK, SLANT, false)
+	ns.content_margin_left = 24
+	ns.content_margin_right = 26
+	ns.content_margin_top = 3
+	ns.content_margin_bottom = 5
+	_name_tag.add_theme_stylebox_override("panel", ns)
+	_name_tag.position = Vector2(-18, -56)
+	deco.add_child(_name_tag)
+	_speaker = _label("", 22, PAPER)
+	_bold(_speaker)
+	_name_tag.add_child(_speaker)
+	_next = Control.new()
+	_next.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_next.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	_next.draw.connect(func():
+		var y := 2.0 + 3.0 * sin(Time.get_ticks_msec() / 180.0)
+		_next.draw_colored_polygon(PackedVector2Array([Vector2(6, y - 10), Vector2(24, y - 10), Vector2(15, y + 2)]), RED))
+	deco.add_child(_next)
 
 	_choices = VBoxContainer.new()
-	_anchor(_choices, Control.PRESET_CENTER_BOTTOM, Vector2(-380, -184), Vector2(760, 0))
+	_anchor(_choices, Control.PRESET_CENTER_BOTTOM, Vector2(-380, -216), Vector2(760, 0))
 	_choices.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	_choices.add_theme_constant_override("separation", 8)
+	_choices.add_theme_constant_override("separation", 10)
 	_root.add_child(_choices)
 
 
@@ -445,17 +579,24 @@ func _on_resize() -> void:
 	var w := minf(860, vs.x - 40)
 	_dialog.offset_left = -w / 2
 	_dialog.offset_right = w / 2
-	_line.custom_minimum_size.x = w - 40
+	_line.custom_minimum_size.x = w - 88
 	_choices.offset_left = -minf(380, w / 2)
 	_choices.offset_right = minf(380, w / 2)
 	if _rotate:
 		_rotate.visible = vs.y > vs.x * 1.05
 
 
+# 名牌：谁在说话。旁白没有名牌
+func _set_speaker(speaker: String) -> void:
+	_speaker.text = speaker
+	_name_tag.visible = speaker != ""
+	_name_tag.reset_size()
+
+
 func say(speaker: String, text: String) -> void:
 	_dialog.visible = true
 	_clear_choices()
-	_speaker.text = speaker
+	_set_speaker(speaker)
 	_line.text = text
 	_line.visible_characters = 0
 	_typing = true
@@ -492,18 +633,30 @@ func is_waiting() -> bool:
 
 func choose(prompt: String, texts: Array, speaker := "") -> int:
 	_dialog.visible = true
-	_speaker.text = speaker
+	_set_speaker(speaker)
 	_line.text = prompt
 	_line.visible_characters = -1
 	_tap.visible = false
 	_clear_choices()
 	for i in texts.size():
-		var b := _button("%d. %s" % [i + 1, texts[i]], func(): _pick(i), 22)
+		var b := _button(texts[i], func(): _pick(i), 22)
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		b.custom_minimum_size.y = 50
+		b.draw.connect(func():   # 左边的序号
+			b.draw_string(b.get_theme_font("font"), Vector2(26, b.size.y / 2 + 7), str(i + 1), HORIZONTAL_ALIGNMENT_CENTER, 20, 19, PAPER if _choice_sel == i else RED))
 		b.mouse_entered.connect(func(): _select_choice(i))
 		_choices.add_child(b)
 		_choice_buttons.append(b)
 	_select_choice(0)
+	# 一条条从右边滑进来
+	for i in _choice_buttons.size():
+		var b := _choice_buttons[i]
+		b.modulate.a = 0.0
+		var tw := b.create_tween()
+		tw.tween_interval(0.05 * i)
+		tw.tween_property(b, "modulate:a", 1.0, 0.16)
+		var style := b.get_theme_stylebox("normal")
+		b.create_tween().tween_method(func(v: float): style.expand_margin_left = v; style.expand_margin_right = -v, -70.0, style.expand_margin_left, 0.22 + 0.05 * i).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	var i: int = await picked
 	_clear_choices()
 	return i
@@ -519,9 +672,18 @@ func _select_choice(i: int) -> void:
 	_choice_sel = i
 	for j in _choice_buttons.size():
 		var b := _choice_buttons[j]
-		var st := _panel(BLUE if j == i else Color("#2d2742"), 10, YELLOW if j == i else LINE, 2 if j == i else 1)
-		b.add_theme_stylebox_override("normal", st)
-		b.add_theme_stylebox_override("hover", st)
+		var on := j == i
+		var st := _sheet(INK if on else Color(PAPER, 0.96), SLANT)
+		st.content_margin_left = 64
+		st.content_margin_right = 30
+		st.border_color = RED
+		st.border_width_left = 8 if on else 0
+		st.expand_margin_left = 10 if on else 0
+		for k in ["normal", "hover", "pressed"]:
+			b.add_theme_stylebox_override(k, st)
+		for k in ["font_color", "font_hover_color", "font_pressed_color"]:
+			b.add_theme_color_override(k, PAPER if on else INK)
+		b.queue_redraw()
 
 
 func _clear_choices() -> void:
@@ -585,19 +747,19 @@ func _build_misc() -> void:
 		_bars.append(bar)
 
 	_wipe = ColorRect.new()
-	_wipe.color = YELLOW
+	_wipe.color = RED
 	_wipe.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_wipe.visible = false
 	var inner := ColorRect.new()
-	inner.color = Color("#1d2a52")
+	inner.color = INK
 	inner.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	inner.set_anchors_preset(Control.PRESET_FULL_RECT)
-	inner.offset_left = 40
+	inner.offset_left = 24
 	_wipe.add_child(inner)
 	_root.add_child(_wipe)
 
 	_rotate = ColorRect.new()
-	_rotate.color = Color("#14121c")
+	_rotate.color = INK
 	_rotate.set_anchors_preset(Control.PRESET_FULL_RECT)
 	var rl := _label("把手机横过来玩", 30)
 	_anchor(rl, Control.PRESET_CENTER, Vector2(-150, -24), Vector2(300, 48))
@@ -612,11 +774,18 @@ func _build_misc() -> void:
 	top.add_child(_rotate)
 
 
+static func _toast_style() -> StyleBoxFlat:
+	var s := _sheet(Color(PAPER, 0.96), SLANT)
+	s.border_color = RED
+	s.border_width_left = 6
+	return s
+
+
 func toast(text: String, secs := 2.4) -> void:
 	var p := PanelContainer.new()
-	p.add_theme_stylebox_override("panel", _panel(Color(0.12, 0.1, 0.2, 0.92), 10, YELLOW, 1))
+	p.add_theme_stylebox_override("panel", _toast_style())
 	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var l := _label(text, 19)
+	var l := _label(text, 19, INK)
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	p.add_child(l)
 	_toast_box.add_child(p)
@@ -634,20 +803,22 @@ func banner(top: String, main: String) -> void:
 	_root.add_child(dim)
 	var vs := get_viewport().get_visible_rect().size
 	var bar := Panel.new()
-	var st := _panel(BLUE, 0)
-	st.border_color = YELLOW
-	st.border_width_top = 4
-	st.border_width_bottom = 4
-	bar.add_theme_stylebox_override("panel", st)
-	bar.size = Vector2(vs.x + 80, 130)
-	bar.position = Vector2(-vs.x - 120, vs.y / 2 - 65)
+	bar.add_theme_stylebox_override("panel", _sheet(PAPER))
+	bar.size = Vector2(vs.x + 80, 136)
+	bar.position = Vector2(-vs.x - 120, vs.y / 2 - 68)
 	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	dim.add_child(bar)
-	var t1 := _label(top, 20, Color("#cfd8ff"))
-	t1.position = Vector2(vs.x * 0.1 + 40, 16)
+	var x := vs.x * 0.1 + 40
+	bar.draw.connect(func():   # 左边一块藏青斜角，旁边一道批改红
+		bar.draw_colored_polygon(PackedVector2Array([Vector2(0, 0), Vector2(x - 34, 0), Vector2(x - 64, 136), Vector2(0, 136)]), INK)
+		bar.draw_colored_polygon(PackedVector2Array([Vector2(x - 26, 0), Vector2(x - 16, 0), Vector2(x - 46, 136), Vector2(x - 56, 136)]), RED))
+	var t1 := _label(top, 20, RED)
+	_bold(t1)
+	t1.position = Vector2(x + 6, 16)
 	bar.add_child(t1)
-	var t2 := _label(main, 50)
-	t2.position = Vector2(vs.x * 0.1 + 40, 42)
+	var t2 := _label(main, 50, INK)
+	_bold(t2)
+	t2.position = Vector2(x, 44)
 	bar.add_child(t2)
 	var skip := [false]
 	dim.gui_input.connect(func(e): if e is InputEventMouseButton and e.pressed: skip[0] = true)
@@ -737,7 +908,12 @@ signal _atlas_done(map: String)
 
 func atlas(places: Array, info_for: Callable, subtitle: String) -> String:
 	var bg := ColorRect.new()
-	bg.color = Color(0.04, 0.03, 0.08, 0.9)
+	bg.color = DESK
+	bg.draw.connect(func():   # 方格纸
+		for i in int(bg.size.x / 40) + 1:
+			bg.draw_line(Vector2(i * 40, 0), Vector2(i * 40, bg.size.y), Color(RULE, 0.5), 1.0)
+		for i in int(bg.size.y / 40) + 1:
+			bg.draw_line(Vector2(0, i * 40), Vector2(bg.size.x, i * 40), Color(RULE, 0.5), 1.0))
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	var row := HBoxContainer.new()
 	row.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -753,9 +929,10 @@ func atlas(places: Array, info_for: Callable, subtitle: String) -> String:
 	var head := HBoxContainer.new()
 	head.add_theme_constant_override("separation", 16)
 	left.add_child(head)
-	var title := _label("", 36)
+	var title := _label("", 36, INK)
+	_bold(title, 0.9)
 	head.add_child(title)
-	var sub := _label(subtitle, 19, YELLOW)
+	var sub := _label(subtitle, 19, RED)
 	sub.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	head.add_child(sub)
 	var canvas := Control.new()
@@ -769,7 +946,7 @@ func atlas(places: Array, info_for: Callable, subtitle: String) -> String:
 	row.add_child(right)
 	var hint := HBoxContainer.new()
 	right.add_child(hint)
-	var hl := _label("点地点前往，或 ↑↓ 选择、回车前往", 15, Color("#a79fc4"))
+	var hl := _label("点地点前往，或 ↑↓ 选择、回车前往", 15, INK_DIM)
 	hl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hint.add_child(hl)
 	hint.add_child(_button("关闭 M", func(): _atlas_done.emit(""), 17))
@@ -791,12 +968,12 @@ func atlas(places: Array, info_for: Callable, subtitle: String) -> String:
 		canvas.set_meta("info", info)
 		for j in rows.size():
 			var on := j == i
-			var st := _panel(YELLOW if on else Color("#2d2742"), 8, YELLOW if on else LINE, 1)
+			var st := _sheet(INK if on else PAPER)
 			rows[j].add_theme_stylebox_override("normal", st)
 			rows[j].add_theme_stylebox_override("hover", st)
 			for c in rows[j].get_children():
 				if c is HBoxContainer:
-					c.get_child(0).add_theme_color_override("font_color", Color("#2a2238") if on else Color.WHITE)
+					c.get_child(0).add_theme_color_override("font_color", PAPER if on else INK)
 	canvas.draw.connect(func(): if canvas.has_meta("info"): draw_map(canvas, canvas.get_meta("info"), true))
 	for i in places.size():
 		var p: Dictionary = places[i]
@@ -812,12 +989,12 @@ func atlas(places: Array, info_for: Callable, subtitle: String) -> String:
 		h.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		h.add_theme_constant_override("separation", 6)
 		b.add_child(h)
-		var name := _label(p.label, 21)
+		var name := _label(p.label, 21, INK)
 		name.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		h.add_child(name)
 		for who in p.people:
 			var chip := PanelContainer.new()
-			var cs := _panel(Cast.PEOPLE[who].color, 12, Color.WHITE, 1)
+			var cs := _panel(Cast.PEOPLE[who].color, 2)
 			cs.content_margin_top = 1
 			cs.content_margin_bottom = 1
 			cs.content_margin_left = 8
@@ -825,10 +1002,10 @@ func atlas(places: Array, info_for: Callable, subtitle: String) -> String:
 			chip.add_theme_stylebox_override("panel", cs)
 			chip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 			chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			chip.add_child(_label(Cast.short_name(who), 15, Color("#1c1830")))
+			chip.add_child(_label(Cast.short_name(who), 15, PAPER))
 			h.add_child(chip)
 		if p.here:
-			var here := _label("现在在这里", 14, Color("#a79fc4"))
+			var here := _label("现在在这里", 14, INK_DIM)
 			here.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			here.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 			here.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -890,11 +1067,11 @@ func phone(state) -> void:
 func _open_phone(state) -> void:
 	_ph_state = state
 	var bg := ColorRect.new()
-	bg.color = Color(0.04, 0.03, 0.08, 0.75)
+	bg.color = Color(INK, 0.6)
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	bg.gui_input.connect(func(e): if e is InputEventMouseButton and e.pressed and not _ph_live: _phone_done.emit())
 	var body := PanelContainer.new()
-	var frame := _panel(PH_BG, 34, Color("#17151f"), 9)
+	var frame := _panel(DESK, 30, Color("#121a33"), 8)
 	frame.set_content_margin_all(22)
 	body.add_theme_stylebox_override("panel", frame)
 	_anchor(body, Control.PRESET_CENTER, Vector2(-240, -344), Vector2(480, 688))
@@ -907,7 +1084,8 @@ func _open_phone(state) -> void:
 	v.add_child(top)
 	_ph_back = _phone_button("← 返回", func(): _phone_show(1))
 	top.add_child(_ph_back)
-	_ph_title = _label("", 21, PH_TEXT)
+	_ph_title = _label("", 21, INK)
+	_bold(_ph_title)
 	_ph_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top.add_child(_ph_title)
 	_ph_close = _phone_button("收起 P", func(): _phone_done.emit())
@@ -942,16 +1120,16 @@ func close_phone() -> void:
 
 func _phone_button(text: String, cb: Callable, size := 17) -> Button:
 	var b := _button(text, cb, size)
-	_phone_button_style(b, Color.WHITE, PH_TEXT)
+	_phone_button_style(b, Color.WHITE, INK)
 	return b
 
 
-func _phone_button_style(b: Button, color: Color, font: Color, border := PH_LINE) -> void:
+func _phone_button_style(b: Button, color: Color, font: Color, border := RULE) -> void:
 	for st in ["normal", "hover", "pressed", "disabled"]:
-		b.add_theme_stylebox_override(st, _panel(color, 10, border, 1))
+		b.add_theme_stylebox_override(st, _panel(color, 4, border, 1))
 	for c in ["font_color", "font_hover_color", "font_pressed_color"]:
 		b.add_theme_color_override(c, font)
-	b.add_theme_color_override("font_disabled_color", PH_LINE)
+	b.add_theme_color_override("font_disabled_color", RULE)
 
 
 func _phone_key(key: Key) -> void:
@@ -988,7 +1166,7 @@ func _phone_select(i: int) -> void:
 		return
 	_ph_sel = posmod(i, _ph_rows.size())
 	for j in _ph_rows.size():
-		_phone_button_style(_ph_rows[j], Color("#dfe7fb") if j == _ph_sel else Color.WHITE, PH_TEXT, BLUE if j == _ph_sel else PH_LINE)
+		_phone_button_style(_ph_rows[j], PALE if j == _ph_sel else Color.WHITE, INK, INK if j == _ph_sel else RULE)
 
 
 func _phone_clear(title: String) -> void:
@@ -1015,7 +1193,7 @@ func _phone_show(tab: int) -> void:
 	for i in 3:
 		var b: Button = _ph_tabs.get_child(i)
 		b.text = "%d %s%s" % [i + 1, TAB_NAMES[i], "（%d）" % unread if i == 1 and unread > 0 else ""]
-		_phone_button_style(b, BLUE if i == tab else Color.WHITE, Color.WHITE if i == tab else PH_TEXT)
+		_phone_button_style(b, INK if i == tab else Color.WHITE, Color.WHITE if i == tab else INK)
 	match tab:
 		0: _phone_contacts()
 		1: _phone_chats()
@@ -1025,7 +1203,7 @@ func _phone_show(tab: int) -> void:
 # ---- 通讯录
 func _card_box(title: String, who: String) -> VBoxContainer:
 	var p := PanelContainer.new()
-	p.add_theme_stylebox_override("panel", _panel(Color.WHITE, 12, PH_LINE, 1))
+	p.add_theme_stylebox_override("panel", _panel(PAPER, 4, RULE, 1))
 	_ph_content.add_child(p)
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 12)
@@ -1035,7 +1213,7 @@ func _card_box(title: String, who: String) -> VBoxContainer:
 	v.add_theme_constant_override("separation", 2)
 	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	h.add_child(v)
-	v.add_child(_label(title, 20, PH_TEXT))
+	v.add_child(_label(title, 20, INK))
 	return v
 
 
@@ -1046,15 +1224,15 @@ func _phone_contacts() -> void:
 			continue
 		var v := _card_box(Cast.PEOPLE[who].full, who)
 		if notes.is_empty():
-			v.add_child(_label("（还没写什么）", 17, PH_DIM))
+			v.add_child(_label("（还没写什么）", 17, INK_DIM))
 		for n in notes:
-			var l := _label("· " + n, 17, Color("#4b4859"))
+			var l := _label("· " + n, 17, INK)
 			l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			v.add_child(l)
 	# 你自己的那一栏：一直是空的
 	var me := _card_box("我", "me")
 	for k in ["生日：", "喜欢的东西：", "想去的地方：", "备注："]:
-		me.add_child(_label(k, 17, PH_DIM))
+		me.add_child(_label(k, 17, INK_DIM))
 
 
 # 圆角头像。群和没有模型的人用一个色块加第一个字
@@ -1064,7 +1242,7 @@ func _avatar(who: String, size: float) -> Control:
 	p.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	p.clip_children = CanvasItem.CLIP_CHILDREN_AND_DRAW
-	p.add_theme_stylebox_override("panel", _panel(Color("#7f9ad1"), 8))
+	p.add_theme_stylebox_override("panel", _panel(Color("#7f9ad1"), 4))
 	var path := "res://assets/avatars/%s.png" % who
 	if who == "me" or Cast.PEOPLE.has(who):
 		var t := TextureRect.new()
@@ -1101,7 +1279,7 @@ func _phone_chats() -> void:
 		order.erase(m.chat)
 		order.push_front(m.chat)
 	if order.is_empty():
-		_ph_content.add_child(_label("还没有消息。", 18, PH_DIM))
+		_ph_content.add_child(_label("还没有消息。", 18, INK_DIM))
 		return
 	for chat in order:
 		var m: Dictionary = last[chat]
@@ -1127,14 +1305,14 @@ func _phone_chats() -> void:
 		var line := HBoxContainer.new()
 		line.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		v.add_child(line)
-		var name := _label(chat_name(chat), 19, PH_TEXT)
+		var name := _label(chat_name(chat), 19, INK)
 		name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		line.add_child(name)
-		line.add_child(_label(_when(m), 13, PH_DIM))
+		line.add_child(_label(_when(m), 13, INK_DIM))
 		var line2 := HBoxContainer.new()
 		line2.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		v.add_child(line2)
-		var preview := _label(m.text, 15, PH_DIM)
+		var preview := _label(m.text, 15, INK_DIM)
 		preview.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		preview.clip_text = true
 		preview.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -1147,7 +1325,7 @@ func _phone_chats() -> void:
 
 func _badge(text: String) -> PanelContainer:
 	var p := PanelContainer.new()
-	var st := _panel(PH_RED, 10)
+	var st := _panel(RED, 10)
 	st.content_margin_left = 7
 	st.content_margin_right = 7
 	st.content_margin_top = 0
@@ -1193,11 +1371,11 @@ func _bubble(m: Dictionary) -> void:
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 2)
 	if not mine and not Cast.PEOPLE.has(_ph_chat) and not _ph_chat.begins_with("extra:"):
-		v.add_child(_label(Cast.display_name(m.who), 13, PH_DIM))   # 群里要写是谁说的
+		v.add_child(_label(Cast.display_name(m.who), 13, INK_DIM))   # 群里要写是谁说的
 	var p := PanelContainer.new()
-	p.add_theme_stylebox_override("panel", _panel(PH_GREEN if mine else Color.WHITE, 10))
+	p.add_theme_stylebox_override("panel", _panel(PH_GREEN if mine else PAPER, 4))
 	v.add_child(p)
-	var l := _label(m.text, 19, PH_TEXT)
+	var l := _label(m.text, 19, INK)
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART   # 标点不会单独掉到下一行开头
 	var w := l.get_theme_font("font").get_string_size(m.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 19).x
 	l.custom_minimum_size = Vector2(minf(w + 4, 270), 0)
@@ -1211,7 +1389,7 @@ func _bubble(m: Dictionary) -> void:
 
 
 func _gray_line(text: String) -> Label:
-	var l := _label(text, 13, PH_DIM)
+	var l := _label(text, 13, INK_DIM)
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_ph_content.add_child(l)
 	return l
@@ -1291,7 +1469,7 @@ func _phone_calendar() -> void:
 	var prev := _phone_button("←", flip, 22)
 	prev.disabled = _ph_month == 5
 	head.add_child(prev)
-	var title := _label("%d 月" % _ph_month, 26, PH_TEXT)
+	var title := _label("%d 月" % _ph_month, 26, INK)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	head.add_child(title)
@@ -1304,7 +1482,7 @@ func _phone_calendar() -> void:
 	grid.add_theme_constant_override("v_separation", 2)
 	_ph_content.add_child(grid)
 	for i in 7:
-		var w := _label("一二三四五六日"[i], 15, PH_RED if i >= 5 else PH_DIM)
+		var w := _label("一二三四五六日"[i], 15, RED if i >= 5 else INK_DIM)
 		w.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		w.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		grid.add_child(w)
@@ -1316,7 +1494,7 @@ func _phone_calendar() -> void:
 		var key := [_ph_month, d]
 		var past: bool = _ph_month < today[0] or (_ph_month == today[0] and d < today[1])
 		grid.add_child(_calendar_cell(d, key == today, past, Cast.SCHOOL_DAYS.get(key, ""), Cast.FESTIVALS.get(key, "")))
-	var foot := _label("今天 %s，距离毕业 %d 天" % [Cast.date_text(_ph_state.left()), _ph_state.left()], 16, PH_DIM)
+	var foot := _label("今天 %s，距离毕业 %d 天" % [Cast.date_text(_ph_state.left()), _ph_state.left()], 16, INK_DIM)
 	foot.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_ph_content.add_child(foot)
 
@@ -1327,18 +1505,18 @@ func _calendar_cell(d: int, today: bool, past: bool, school: String, festival: S
 	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	v.add_theme_constant_override("separation", 0)
 	var circle := PanelContainer.new()
-	var st := _panel(PH_RED if today else Color.TRANSPARENT, 19)
+	var st := _panel(RED if today else Color.TRANSPARENT, 19)
 	st.set_content_margin_all(0)
 	circle.add_theme_stylebox_override("panel", st)
 	circle.custom_minimum_size = Vector2(38, 38)
 	circle.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	v.add_child(circle)
-	var n := _label(str(d), 20, Color.WHITE if today else (Color("#bdbbc7") if past else PH_TEXT))
+	var n := _label(str(d), 20, Color.WHITE if today else (Color(INK_DIM, 0.5) if past else INK))
 	n.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	n.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	circle.add_child(n)
 	var text := school if school != "" else festival
-	var l := _label(text, 14, Color("#bdbbc7") if past else (BLUE if school != "" else Color("#3f9a6c")))
+	var l := _label(text, 14, Color(INK_DIM, 0.5) if past else (INK if school != "" else Color("#3f9a6c")))
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(l)
 	return v
@@ -1349,30 +1527,45 @@ signal _card_done(value)
 
 
 func card(title: String, lines: Array, buttons: Array):
-	var bg := ColorRect.new()
-	bg.color = Color("#14121c")
+	# 左边一张斜切的白纸，右边露出后面的场景
+	var bg := Control.new()
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	bg.draw.connect(func():
+		var w := bg.size.x * 0.5
+		var h := bg.size.y
+		bg.draw_colored_polygon(PackedVector2Array([Vector2(0, 0), Vector2(w, 0), Vector2(w - h * SLANT, h), Vector2(0, h)]), Color(PAPER, 0.96))
+		bg.draw_colored_polygon(PackedVector2Array([Vector2(w + 12, 0), Vector2(w + 22, 0), Vector2(w + 22 - h * SLANT, h), Vector2(w + 12 - h * SLANT, h)]), RED))
 	var v := VBoxContainer.new()
-	v.set_anchors_preset(Control.PRESET_CENTER)
-	v.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	v.set_anchors_preset(Control.PRESET_CENTER_LEFT)
+	v.offset_left = 90
 	v.grow_vertical = Control.GROW_DIRECTION_BOTH
 	v.alignment = BoxContainer.ALIGNMENT_CENTER
 	v.add_theme_constant_override("separation", 14)
 	bg.add_child(v)
-	var h := _label(title, 46)
-	h.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var h := _label(title, 56, INK)
+	_bold(h, 1.1)
 	v.add_child(h)
 	for t in lines:
-		var l := _label(t, 21, Color("#cfc8e6"))
-		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		var l := _label(t, 20, INK_DIM)
 		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		l.custom_minimum_size = Vector2(700, 0)
+		l.custom_minimum_size = Vector2(380, 0)
 		v.add_child(l)
+	var gap := Control.new()
+	gap.custom_minimum_size = Vector2(0, 20)
+	v.add_child(gap)
 	var first: Button = null
 	for b in buttons:
 		var btn := _button(b[0], func(): _card_done.emit(b[1]), 24)
-		btn.custom_minimum_size = Vector2(260, 60)
-		btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		btn.custom_minimum_size = Vector2(240, 58)
+		btn.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+		var main := first == null   # 第一个是回车默认的那个，用深色
+		btn.add_theme_stylebox_override("normal", _sheet(INK if main else PAPER, SLANT))
+		btn.add_theme_stylebox_override("hover", _sheet(RED if main else PALE, SLANT))
+		btn.add_theme_stylebox_override("pressed", _sheet(RED, SLANT))
+		if main:
+			btn.add_theme_color_override("font_color", PAPER)
+			btn.add_theme_color_override("font_hover_color", PAPER)
+		btn.add_theme_color_override("font_pressed_color", PAPER)
 		v.add_child(btn)
 		if first == null:
 			first = btn

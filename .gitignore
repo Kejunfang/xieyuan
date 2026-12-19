@@ -21,3 +21,10 @@ docs/todo.md
 # Godot
 game/.godot/
 build/
+
+# VRoid 原始文件（每个约 17 MB），只留在本机
+tools/vroid/*.vrm
+tools/vroid/*.vroid
+
+# 角色模型的备份（和 tools/vroid/ 一样的文件，太大）
+/assets/character/

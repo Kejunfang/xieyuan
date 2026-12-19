@@ -125,19 +125,23 @@ func close_shot(who: Node3D, top: float, facing: float) -> void:
 	var f := Vector3(sin(facing), 0, cos(facing))
 	var side := f.cross(Vector3.UP)
 	var best := head
+	var best_len := -1.0
 	for sd: float in [1.0, -1.0]:
 		var got := _clip(head, head + f * 1.5 + side * 0.55 * sd + Vector3.UP * 0.05)
-		if head.distance_to(got) > head.distance_to(best) + 0.1:
+		# 这一侧有家具挡着（会钻进柜子里）就尽量换另一侧；两侧都有（天台栏杆）就照常拍
+		var l := head.distance_to(got) - (1.0 if _clip(head, got, 4) != got else 0.0)
+		if l > best_len + 0.1:
 			best = got
+			best_len = l
 	_set_shot(best, head - Vector3.UP * 0.16, 0.15, 40.0)
 
 
-# 从一个人背后看向 TA 看的地方
-func back_shot(who: Node3D, top: float, facing: float) -> void:
-	var head := who.global_position + Vector3.UP * (top + 0.1)
+# 从一个人背后看向 TA 看的地方。up：镜头放低，往上看天
+func back_shot(who: Node3D, top: float, facing: float, up := false) -> void:
+	var head := who.global_position + Vector3.UP * (top - 0.5 if up else top + 0.1)
 	var f := Vector3(sin(facing), 0, cos(facing))
 	var side := f.cross(Vector3.UP)
-	_set_shot(_clip(head, head - f * 1.6 + side * 0.7), head + f * 8.0 - Vector3.UP * 0.5, 0.4, 50.0)
+	_set_shot(_clip(head, head - f * 1.6 + side * 0.7), head + f * 8.0 + Vector3.UP * (1.1 if up else -0.5), 0.4, 50.0)
 
 
 # 两个人都在画面里，从侧面看。front：两人一起朝着的方向（并排坐着时从正面拍）；面对面就是零
@@ -154,6 +158,9 @@ func two_shot(a: Node3D, b: Node3D, top: float, front := Vector3.ZERO) -> void:
 		var got := _clip(mid, mid + dir * dist + Vector3.UP * 0.25)
 		if mid.distance_to(got) > mid.distance_to(best) + (0.1 if front.length() < 1.0 else 0.8):
 			best = got
+	# 中间隔着栏杆之类的东西（只挡人、不挡镜头的那层）：抬高一点，从上面看过去
+	if _clip(mid + Vector3.DOWN * 0.1, best, 4, 0.0) != best:
+		best += Vector3.UP * 0.6
 	_set_shot(best, mid, 0.25, 48.0)
 
 
@@ -178,13 +185,14 @@ func end_shot() -> void:
 		_glide = 1.5
 
 
-func _clip(from: Vector3, to: Vector3, mask := 1) -> Vector3:
+# margin：镜头后面也要留出这么多空，不然会贴进柜子、墙的表面里
+func _clip(from: Vector3, to: Vector3, mask := 1, margin := 0.25) -> Vector3:
 	var space := get_world_3d().direct_space_state
-	var q := PhysicsRayQueryParameters3D.create(from, to, mask)
+	var q := PhysicsRayQueryParameters3D.create(from, to + from.direction_to(to) * margin, mask)
 	var hit := space.intersect_ray(q)
 	if hit.is_empty():
 		return to
-	return from + (hit.position - from) * 0.85
+	return from + (hit.position - from).limit_length(from.distance_to(to)) * 0.85
 
 
 func end_talk() -> void:

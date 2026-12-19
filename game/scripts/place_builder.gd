@@ -4,6 +4,9 @@ extends RefCounted
 
 const Places := preload("res://scripts/places.gd")
 const Toon := preload("res://scripts/toon.gd")
+const Scenery := preload("res://scripts/scenery.gd")
+const WINDOW := preload("res://assets/shaders/window.gdshader")
+const PANE := preload("res://assets/shaders/pane.gdshader")
 
 const LAYER_WALL := 1    # 墙、楼、天花板：人和镜头都会被挡住
 const LAYER_PROP := 4    # 家具、看不见的边界：只挡人，镜头不躲
@@ -11,6 +14,7 @@ const LAYER_PROP := 4    # 家具、看不见的边界：只挡人，镜头不�
 static var _models := {}
 static var _patterns := {}
 static var glass: ShaderMaterial   # 所有窗户玻璃共用，按时段换颜色（main.gd 设置）
+static var panes: ShaderMaterial   # 楼上的窗玻璃，同上
 
 
 # 返回 Node3D，meta 里有：
@@ -36,6 +40,7 @@ static func build(map: String, font: Font) -> Node3D:
 	var interactables := []
 	var lamps := []
 	_ensure_materials()
+	RenderingServer.global_shader_parameter_set("room_size", Vector3.ZERO if outdoor else Vector3(size.x, wall_h, size.y))
 
 	_floor(root, size, data.floor, data.get("floor_tex", "tile"))
 	if outdoor:
@@ -72,14 +77,8 @@ static func build(map: String, font: Font) -> Node3D:
 	else:
 		var wc: Color = data.wall
 		var t := 0.2
-		for w in [
-			[Vector3(size.x + t * 2, wall_h, t), Vector3(size.x / 2, wall_h / 2, -t / 2)],
-			[Vector3(size.x + t * 2, wall_h, t), Vector3(size.x / 2, wall_h / 2, size.y + t / 2)],
-			[Vector3(t, wall_h, size.y), Vector3(-t / 2, wall_h / 2, size.y / 2)],
-			[Vector3(t, wall_h, size.y), Vector3(size.x + t / 2, wall_h / 2, size.y / 2)],
-		]:
-			b.box(w[0], w[1], wc, false, 0.0, false)
-			_shape(walls, w[0], w[1])
+		for side in ["n", "s", "w", "e"]:
+			_wall(b, walls, side, size, wall_h, t, wc, data.props.filter(func(q): return q.k == "window" and q.wall == side), data.get("dado", Color.TRANSPARENT))
 		# 墙裙、踢脚线
 		var trim: Color = wc.darkened(0.3)
 		b.box(Vector3(size.x, 0.12, 0.03), Vector3(size.x / 2, 0.06, 0.015), trim, false, 0.0, false)
@@ -88,10 +87,11 @@ static func build(map: String, font: Font) -> Node3D:
 		b.box(Vector3(0.03, 0.12, size.y), Vector3(size.x - 0.015, 0.06, size.y / 2), trim, false, 0.0, false)
 		# 天花板 + 顶灯
 		var ceil := Vector3(size.x + t * 2, 0.15, size.y + t * 2)
-		b.box(ceil, Vector3(size.x / 2, wall_h + 0.075, size.y / 2), data.get("ceiling", Color("#eeeeee")), false, 0.0, false)
+		b.box(ceil, Vector3(size.x / 2, wall_h + 0.075, size.y / 2), data.get("ceiling", Color("#eeeeee")), false)
 		_shape(walls, ceil, Vector3(size.x / 2, wall_h + 0.075, size.y / 2))
 		for l: Vector2 in data.get("lights", []):
-			b.box(Vector3(1.2, 0.06, 0.3), Vector3(l.x, wall_h - 0.03, l.y), Color("#fffaf0"), false, 1.0, false)
+			b.box(Vector3(1.3, 0.05, 0.34), Vector3(l.x, wall_h - 0.025, l.y), Color("#dfe3e8"), false)
+			b.box(Vector3(1.2, 0.04, 0.24), Vector3(l.x, wall_h - 0.06, l.y), Color("#fffaf0"), false, 1.0, false)
 			lamps.append(Vector3(l.x, wall_h - 0.4, l.y))
 
 	var rng := RandomNumberGenerator.new()
@@ -139,7 +139,7 @@ static func build(map: String, font: Font) -> Node3D:
 					_shape(props, aabb.size, aabb.get_center())
 			"desk":
 				top = 0.75
-				_desk(b, props, x, z, r, p.get("chair", true))
+				_desk(b, props, x, z, r, p.get("chair", true), rng)
 			"shelf":
 				top = p.h
 				_shelf(b, walls, p, rng)   # 书架比人高：镜头不能穿过去
@@ -149,12 +149,14 @@ static func build(map: String, font: Font) -> Node3D:
 				_table(b, props, x, z, p.w, p.get("d", 0.9), h, p.get("c", Color("#c9b291")), r)
 			"bench":
 				top = 0.45
-				_bench(b, props, x, z, p.w, r)
+				_bench(b, props, x, z, p.w, r, p.get("c", Color("#c9a77c")))
 			"door":
 				top = 2.3
 				_door(b, root, font, p, size)
 			"window":
 				_window(b, p, size)
+			"decor":
+				_decor(b, root, font, p)
 			"gate":
 				top = 0.4
 				b.box(Vector3(p.w, 0.03, p.d), Vector3(x, 0.015, z), Color("#ffd166"), false, 0.9)
@@ -163,15 +165,23 @@ static func build(map: String, font: Font) -> Node3D:
 				root.add_child(gl)
 			"shop":
 				top = 2.0
-				_shop(b, props, root, font, p)
+				_shop(b, props, root, font, p, rng)
 			"building":
 				top = p.h
-				_building(b, walls, root, font, p, size)
+				_building(b, walls, root, font, p, size, rng)
+				if p.has("text"):
+					lamps.push_front(Vector3(x, 2.2, z + p.d / 2 + 1.5))   # 店里的光照到门口
 			"fence":
 				_fence(b, props, p)
 				top = p.h
+			"bed", "cabinet", "chair", "sofa", "tank", "planter", "pot", "cat":
+				var hull: Vector3 = Scenery.furniture(b, root, p)
+				top = maxf(hull.y, 0.4)
+				if hull.y > 0:
+					_shape(props, hull, Vector3(x, hull.y / 2, z), r)
 			"tree":
-				_tree(root, props, x, z, p.get("s", 1.0))
+				Scenery.tree(root, x, z, p.get("s", 1.0))
+				_shape(props, Vector3(0.4, 2, 0.4) * float(p.get("s", 1.0)), Vector3(x, 1, z))
 				top = 3.0
 			"hoop":
 				_hoop(b, props, x, z, r)
@@ -189,33 +199,155 @@ static func build(map: String, font: Font) -> Node3D:
 				"id": p.get("id", "to-" + p.get("to", "")), "label": p.get("label", ""), "to": p.get("to", ""),
 				"rect": fp, "top": top,
 			})
-	b.build(root, glass)
+	b.build(root, glass, panes)
 	root.set_meta("interactables", interactables)
 	root.set_meta("lamps", lamps)
 	return root
 
 
 # ---------------------------------------------------------------- 各种东西
-static func _desk(b: Batch, body: StaticBody3D, x: float, z: float, r: float, chair: bool) -> void:
+# 一面墙：有窗的地方留洞，阳光才照得进来。dado：下半截刷漆的颜色（透明 = 没有）
+static func _wall(b: Batch, body: StaticBody3D, side: String, size: Vector2, h: float, t: float, color: Color, windows: Array, dado: Color) -> void:
+	var along_x := side in ["n", "s"]
+	var length := size.x if along_x else size.y
+	var off := -t / 2 if side in ["n", "w"] else (size.y if side == "s" else size.x) + t / 2
+	var inner := 1.0 if side in ["n", "w"] else -1.0
+	var put := func(from: float, to: float, y0: float, y1: float, c: Color, thick: float, at: float) -> void:
+		if to - from < 0.01 or y1 - y0 < 0.01:
+			return
+		var mid := (from + to) / 2
+		if along_x:
+			b.box(Vector3(to - from, y1 - y0, thick), Vector3(mid, (y0 + y1) / 2, at), c, false)
+		else:
+			b.box(Vector3(thick, y1 - y0, to - from), Vector3(at, (y0 + y1) / 2, mid), c, false)
+	windows.sort_custom(func(p, q): return p.at < q.at)
+	var cur := -t
+	for w in windows:
+		put.call(cur, w.at - w.w / 2, 0.0, h, color, t, off)
+		put.call(w.at - w.w / 2, w.at + w.w / 2, 0.0, w.y, color, t, off)
+		put.call(w.at - w.w / 2, w.at + w.w / 2, w.y + w.h, h, color, t, off)
+		cur = w.at + w.w / 2
+	put.call(cur, length + t, 0.0, h, color, t, off)
+	if dado.a > 0:
+		var face := off + inner * (t / 2 + 0.006)
+		put.call(0.0, length, 0.0, 0.9, dado, 0.012, face)
+		put.call(0.0, length, 0.9, 0.925, dado.darkened(0.25), 0.02, face)
+	# 碰撞还是整面墙，人和镜头都出不去
+	if along_x:
+		_shape(body, Vector3(length + t * 2, h, t), Vector3(length / 2, h / 2, off))
+	else:
+		_shape(body, Vector3(t, h, length), Vector3(off, h / 2, length / 2))
+
+
+const BOOKS := [Color("#e9e4d6"), Color("#7fa3c7"), Color("#d98b7a"), Color("#8fb59a"), Color("#e3c27a"), Color("#5c6f94"), Color("#f4f2ec"), Color("#b59cc0")]
+const BAGS := [Color("#2f3a55"), Color("#6d7f95"), Color("#a8574f"), Color("#46605a"), Color("#c9b48f"), Color("#3a3a42")]
+
+
+static func _desk(b: Batch, body: StaticBody3D, x: float, z: float, r: float, chair: bool, rng: RandomNumberGenerator) -> void:
 	var basis := Basis(Vector3.UP, r)
 	var o := Vector3(x, 0, z)
-	var wood := Color("#d2b48a")
-	var metal := Color("#7d8794")
-	b.box_x(Vector3(0.66, 0.03, 0.48), Transform3D(basis, o + basis * Vector3(0, 0.735, 0)), wood)
-	b.box_x(Vector3(0.6, 0.1, 0.42), Transform3D(basis, o + basis * Vector3(0, 0.64, 0)), Color("#9aa3ad"), false)
-	for dx in [-0.3, 0.3]:
-		for dz in [-0.2, 0.2]:
-			b.box_x(Vector3(0.03, 0.72, 0.03), Transform3D(basis, o + basis * Vector3(dx, 0.36, dz)), metal, false)
+	var wood := Color("#dcc09a")
+	var metal := Color("#aab4c0")
+	var put := func(sz: Vector3, at: Vector3, c: Color, bevel := false, tilt := 0.0) -> void:
+		b.box_x(sz, Transform3D(basis * Basis(Vector3.UP, tilt), o + basis * at), c, bevel)
+	put.call(Vector3(0.66, 0.03, 0.48), Vector3(0, 0.735, 0), wood, true)
+	# 桌肚：底板、两边、前挡板，后面敞开
+	put.call(Vector3(0.6, 0.015, 0.4), Vector3(0, 0.645, 0), metal)
+	for dx in [-0.295, 0.295]:
+		put.call(Vector3(0.015, 0.085, 0.4), Vector3(dx, 0.68, 0), metal)
+		# 工字形的腿
+		for dz in [-0.17, 0.17]:
+			put.call(Vector3(0.035, 0.7, 0.035), Vector3(dx, 0.36, dz), metal, true)
+		put.call(Vector3(0.04, 0.03, 0.46), Vector3(dx, 0.015, 0), metal.darkened(0.15), true)
+	put.call(Vector3(0.6, 0.2, 0.015), Vector3(0, 0.62, -0.2), metal)
+	put.call(Vector3(0.56, 0.025, 0.025), Vector3(0, 0.16, -0.17), metal)
 	_shape(body, Vector3(0.66, 0.76, 0.48), o + Vector3(0, 0.38, 0), r)
+	# 高三的桌子：左前角一摞书，桌边挂着书包，偶尔一个水杯
+	var y := 0.75
+	for i in rng.randi_range(2, 7):
+		var bh := rng.randf_range(0.016, 0.04)
+		put.call(Vector3(rng.randf_range(0.17, 0.2), bh, rng.randf_range(0.24, 0.27)), Vector3(-0.21, y + bh / 2, -0.08), BOOKS[rng.randi() % BOOKS.size()], false, rng.randf_range(-0.12, 0.12))
+		y += bh
+	if rng.randf() < 0.6:
+		put.call(Vector3(0.21, 0.006, 0.29), Vector3(0.08, 0.753, 0.06), Color("#fbfaf5"), false, rng.randf_range(-0.2, 0.2))
+	if rng.randf() < 0.35:
+		put.call(Vector3(0.06, 0.19, 0.06), Vector3(0.26, 0.845, -0.16), [Color("#9ccbd6"), Color("#e7b7b0"), Color("#d9dde2")][rng.randi() % 3], true)
+	if rng.randf() < 0.7:
+		var bag: Color = BAGS[rng.randi() % BAGS.size()]
+		put.call(Vector3(0.12, 0.36, 0.28), Vector3(0.38, 0.42, 0), bag, true)
+		put.call(Vector3(0.05, 0.18, 0.22), Vector3(0.45, 0.36, 0), bag.lightened(0.12), true)
 	if chair:
-		var c := o + basis * Vector3(0, 0, 0.45)
-		b.box_x(Vector3(0.4, 0.03, 0.4), Transform3D(basis, c + Vector3(0, 0.44, 0)), wood)
-		b.box_x(Vector3(0.4, 0.3, 0.03), Transform3D(basis, c + basis * Vector3(0, 0.7, 0.19)), wood)
+		var c := Vector3(0, 0, 0.45)
+		put.call(Vector3(0.4, 0.025, 0.38), c + Vector3(0, 0.44, 0), wood, true)
+		put.call(Vector3(0.38, 0.2, 0.025), c + Vector3(0, 0.74, 0.19), wood, true)
 		for dx in [-0.18, 0.18]:
-			for dz in [-0.18, 0.18]:
-				b.box_x(Vector3(0.025, 0.44, 0.025), Transform3D(basis, c + basis * Vector3(dx, 0.22, dz)), metal, false)
-			b.box_x(Vector3(0.025, 0.3, 0.025), Transform3D(basis, c + basis * Vector3(dx, 0.57, 0.19)), metal, false)
-		_shape(body, Vector3(0.42, 0.86, 0.42), c + Vector3(0, 0.43, 0), r)
+			put.call(Vector3(0.028, 0.44, 0.028), c + Vector3(dx, 0.22, -0.15), metal)
+			put.call(Vector3(0.028, 0.84, 0.028), c + Vector3(dx, 0.42, 0.175), metal)
+			put.call(Vector3(0.03, 0.025, 0.38), c + Vector3(dx, 0.02, 0.01), metal)
+		_shape(body, Vector3(0.42, 0.86, 0.42), o + basis * c + Vector3(0, 0.43, 0), r)
+
+
+# 挂在墙上、天花板上的小东西，只是好看。d：fan 吊扇 / clock 挂钟 / paper 贴的纸 / plant 盆栽 / chalk 粉笔盒和板擦 / cupboard 柜门
+static func _decor(b: Batch, root: Node3D, font: Font, p: Dictionary) -> void:
+	var at := Vector3(p.x, p.get("y", 0.0), p.z)
+	var basis := Basis(Vector3.UP, deg_to_rad(p.get("r", 0.0)))
+	var put := func(sz: Vector3, d: Vector3, c: Color, bevel := false, tilt := 0.0) -> void:
+		b.box_x(sz, Transform3D(basis * Basis(Vector3.BACK, tilt), at + basis * d), c, bevel)
+	match p.d:
+		"fan":
+			put.call(Vector3(0.03, 0.34, 0.03), Vector3(0, 0.22, 0), Color("#e6e9ec"))
+			put.call(Vector3(0.2, 0.1, 0.2), Vector3.ZERO, Color("#eef0f2"), true)
+			for i in 3:
+				var turn := Basis(Vector3.UP, TAU * i / 3 + 0.4)
+				b.box_x(Vector3(0.52, 0.012, 0.12), Transform3D(turn * Basis(Vector3.RIGHT, 0.2), at + turn * Vector3(0.36, 0, 0)), Color("#e3e7ea"), false)
+		"clock":
+			var disc := MeshInstance3D.new()
+			var cm := CylinderMesh.new()
+			cm.top_radius = 0.17
+			cm.bottom_radius = 0.17
+			cm.height = 0.04
+			disc.mesh = cm
+			disc.transform = Transform3D(basis * Basis(Vector3.RIGHT, PI / 2), at)
+			disc.material_override = Toon.solid(Color("#2f3a55"), false)
+			root.add_child(disc)
+			var dial := disc.duplicate()
+			dial.scale = Vector3(0.88, 1.1, 0.88)
+			dial.material_override = Toon.solid(Color("#fbfaf6"), false)
+			root.add_child(dial)
+			put.call(Vector3(0.014, 0.09, 0.01), Vector3(-0.02, 0.03, 0.03), Color("#2f3a55"), false, 0.7)
+			put.call(Vector3(0.01, 0.12, 0.01), Vector3(0.03, 0.05, 0.03), Color("#2f3a55"), false, -0.5)
+		"paper":
+			# 一张纸：标题 + 几行字的样子
+			var w: float = p.w
+			var h: float = p.h
+			put.call(Vector3(w, h, 0.008), Vector3.ZERO, p.c, false, p.get("tilt", 0.0))
+			if p.has("text"):
+				var l := _sign(font, p.text, 48, Color("#2f3a55"))
+				l.billboard = BaseMaterial3D.BILLBOARD_DISABLED
+				l.outline_size = 0
+				l.pixel_size = 0.0016
+				l.transform = Transform3D(basis, at + basis * Vector3(0, h / 2 - 0.07, 0.008))
+				root.add_child(l)
+			for i in int((h - 0.2) / 0.05):
+				put.call(Vector3(w * (0.75 if i % 3 else 0.55), 0.01, 0.002), Vector3(-w * (0.02 if i % 3 else 0.12), h / 2 - 0.16 - i * 0.05, 0.005), Color("#a9b1c2"))
+		"plant":
+			put.call(Vector3(0.16, 0.14, 0.16), Vector3(0, 0.07, 0), Color("#e8e2d6"), true)
+			for i in 9:
+				var lean := Basis(Vector3.UP, TAU * i / 9) * Basis(Vector3.RIGHT, 0.25 + 0.12 * (i % 3))
+				b.box_x(Vector3(0.05, 0.24, 0.008), Transform3D(lean, at + Vector3(0, 0.14, 0) + lean * Vector3(0, 0.12, 0)), Color("#6fa06a").lightened(0.06 * (i % 3)), false)
+		"chalk":
+			put.call(Vector3(0.16, 0.05, 0.08), Vector3.ZERO, Color("#f3efe4"), true)
+			put.call(Vector3(0.15, 0.04, 0.06), Vector3(0.35, 0, 0), Color("#39445f"), true)
+			put.call(Vector3(0.07, 0.012, 0.012), Vector3(-0.2, -0.015, 0.02), Color("#ffffff"))
+		"cupboard":
+			# 矮柜的一排门
+			var n: int = p.n
+			for i in n:
+				var x: float = (i - (n - 1) / 2.0) * p.w / n
+				put.call(Vector3(p.w / n - 0.03, p.h, 0.015), Vector3(x, 0, 0), p.c, true)
+				put.call(Vector3(0.015, 0.1, 0.02), Vector3(x + p.w / n * 0.35, 0, 0.012), Color("#8794a5"))
+		_:
+			Scenery.decor(b, root, p, RandomNumberGenerator.new())
 
 
 static func _shelf(b: Batch, body: StaticBody3D, p: Dictionary, rng: RandomNumberGenerator) -> void:
@@ -226,11 +358,10 @@ static func _shelf(b: Batch, body: StaticBody3D, p: Dictionary, rng: RandomNumbe
 	var r: float = deg_to_rad(p.get("r", 0.0))
 	var basis := Basis(Vector3.UP, r)
 	var o := Vector3(p.x, 0, p.z)
-	var wood := Color("#6f4e37")
+	var wood: Color = p.get("c", Color("#b88f62"))
 	b.box_x(Vector3(w, h, d), Transform3D(basis, o + Vector3(0, h / 2, 0)), wood)
 	_shape(body, Vector3(w, h, d), o + Vector3(0, h / 2, 0), r)
-	var colors := [Color("#c0504d"), Color("#4f81bd"), Color("#9bbb59"), Color("#e8c26a"), Color("#8064a2"),
-		Color("#f2f0e6"), Color("#4bacc6"), Color("#d99a6c"), Color("#3c4a6e")]
+	var colors := Scenery.GOODS
 	var rows := int(h / 0.42)
 	for side in ([1, -1] if two else [1]):
 		for row in rows:
@@ -258,17 +389,18 @@ static func _shelf(b: Batch, body: StaticBody3D, p: Dictionary, rng: RandomNumbe
 static func _table(b: Batch, body: StaticBody3D, x: float, z: float, w: float, d: float, h: float, c: Color, r := 0.0) -> void:
 	var basis := Basis(Vector3.UP, r)
 	var o := Vector3(x, 0, z)
-	b.box_x(Vector3(w, 0.05, d), Transform3D(basis, o + Vector3(0, h - 0.025, 0)), c)
+	b.box_x(Vector3(w, 0.04, d), Transform3D(basis, o + Vector3(0, h - 0.02, 0)), c)
+	b.box_x(Vector3(w - 0.16, 0.06, 0.03), Transform3D(basis, o + Vector3(0, h - 0.07, 0)), Color("#8b949e"), false)
 	for dx in [-w / 2 + 0.08, w / 2 - 0.08]:
 		for dz in [-d / 2 + 0.08, d / 2 - 0.08]:
-			b.box_x(Vector3(0.05, h - 0.05, 0.05), Transform3D(basis, o + basis * Vector3(dx, (h - 0.05) / 2, dz)), c.darkened(0.35), false)
+			b.box_x(Vector3(0.05, h - 0.05, 0.05), Transform3D(basis, o + basis * Vector3(dx, (h - 0.05) / 2, dz)), Color("#8b949e"))
 	_shape(body, Vector3(w, h, d), o + Vector3(0, h / 2, 0), r)
 
 
-static func _bench(b: Batch, body: StaticBody3D, x: float, z: float, w: float, r := 0.0) -> void:
+static func _bench(b: Batch, body: StaticBody3D, x: float, z: float, w: float, r: float, c: Color) -> void:
 	var basis := Basis(Vector3.UP, r)
 	var o := Vector3(x, 0, z)
-	b.box_x(Vector3(w, 0.05, 0.34), Transform3D(basis, o + Vector3(0, 0.43, 0)), Color("#b98a5a"))
+	b.box_x(Vector3(w, 0.05, 0.34), Transform3D(basis, o + Vector3(0, 0.43, 0)), c)
 	for dx in [-w / 2 + 0.15, w / 2 - 0.15]:
 		b.box_x(Vector3(0.06, 0.4, 0.28), Transform3D(basis, o + basis * Vector3(dx, 0.2, 0)), Color("#5a5f6a"), false)
 	_shape(body, Vector3(w, 0.46, 0.36), o + Vector3(0, 0.23, 0), r)
@@ -294,13 +426,17 @@ static func _door(b: Batch, root: Node3D, font: Font, p: Dictionary, size: Vecto
 		"box":
 			pos = Vector3(p.x, 0, p.z)
 	var basis := Basis(Vector3.UP, yaw)
-	var frame := Color("#6a4a33")
-	b.box_x(Vector3(1.0, 2.1, 0.06), Transform3D(basis, pos + basis * Vector3(0, 1.05, 0.04)), Color("#9b6b47"))
-	b.box_x(Vector3(0.36, 0.5, 0.02), Transform3D(basis, pos + basis * Vector3(0.12, 1.5, 0.075)), Color("#bcd8f0"), false, 0.3)
-	b.box_x(Vector3(0.06, 0.04, 0.05), Transform3D(basis, pos + basis * Vector3(-0.38, 1.0, 0.09)), Color("#d8c48a"), false)
-	for dx in [-0.56, 0.56]:
-		b.box_x(Vector3(0.1, 2.2, 0.1), Transform3D(basis, pos + basis * Vector3(dx, 1.1, 0.05)), frame)
-	b.box_x(Vector3(1.22, 0.1, 0.1), Transform3D(basis, pos + basis * Vector3(0, 2.2, 0.05)), frame)
+	var frame := Color("#aeb6bd")
+	var put := func(sz: Vector3, at_: Vector3, c: Color, bevel := true) -> void:
+		b.box_x(sz, Transform3D(basis, pos + basis * at_), c, bevel)
+	put.call(Vector3(1.0, 2.1, 0.06), Vector3(0, 1.05, 0.04), p.get("c", Color("#d2ab7c")))
+	put.call(Vector3(0.26, 1.0, 0.02), Vector3(0.2, 1.42, 0.066), Color("#8f9aa3"), false)
+	put.call(Vector3(0.2, 0.94, 0.02), Vector3(0.2, 1.42, 0.072), Color("#d3e4ec"), false)
+	put.call(Vector3(0.98, 0.2, 0.01), Vector3(0, 0.12, 0.072), Color("#c3cad0"), false)
+	put.call(Vector3(0.04, 0.34, 0.04), Vector3(-0.38, 1.05, 0.1), Color("#6f7983"))
+	for dx in [-0.55, 0.55]:
+		put.call(Vector3(0.08, 2.18, 0.1), Vector3(dx, 1.09, 0.05), frame)
+	put.call(Vector3(1.18, 0.08, 0.1), Vector3(0, 2.18, 0.05), frame)
 	var l := _sign(font, p.label, 40, Color("#fff4d6"))
 	l.position = pos + basis * Vector3(0, 2.45, 0.2)
 	root.add_child(l)
@@ -326,37 +462,57 @@ static func _window(b: Batch, p: Dictionary, size: Vector2) -> void:
 			pos = Vector3(size.x, y, at)
 			yaw = -PI / 2
 	var basis := Basis(Vector3.UP, yaw)
-	b.add_glass(Vector3(w, h, 0.02), Transform3D(basis, pos + basis * Vector3(0, h / 2, 0.02)))
-	var frame := Color("#e9e6de")
-	b.box_x(Vector3(w + 0.1, 0.08, 0.08), Transform3D(basis, pos + basis * Vector3(0, 0, 0.04)), frame)
-	b.box_x(Vector3(w + 0.1, 0.08, 0.08), Transform3D(basis, pos + basis * Vector3(0, h, 0.04)), frame)
-	for dx in [-w / 2, 0.0, w / 2]:
-		b.box_x(Vector3(0.06, h, 0.06), Transform3D(basis, pos + basis * Vector3(dx, h / 2, 0.04)), frame, false)
-	b.box_x(Vector3(w + 0.16, 0.05, 0.18), Transform3D(basis, pos + basis * Vector3(0, -0.03, 0.09)), frame)
+	b.add_glass(Vector3(w, h, 0.02), Transform3D(basis, pos + basis * Vector3(0, h / 2, -0.14)))
+	# 推拉窗：外框嵌在墙洞里，两扇错开一点
+	var frame := Color("#f4f6f8")
+	var put := func(sz: Vector3, at_: Vector3, c: Color, bevel := false) -> void:
+		b.box_x(sz, Transform3D(basis, pos + basis * at_), c, bevel)
+	for dy in [0.025, h - 0.025]:
+		put.call(Vector3(w, 0.05, 0.1), Vector3(0, dy, -0.08), frame)
+	for dx in [-w / 2 + 0.025, w / 2 - 0.025]:
+		put.call(Vector3(0.05, h, 0.1), Vector3(dx, h / 2, -0.08), frame)
+	var n := maxi(2, int(round(w / 1.1)))
+	for i in range(1, n):
+		put.call(Vector3(0.055, h, 0.05), Vector3(-w / 2 + i * w / n, h / 2, -0.07 - 0.02 * (i % 2)), frame)
+	put.call(Vector3(w + 0.14, 0.04, 0.2), Vector3(0, -0.01, 0.05), Color("#eceae4"), true)
+	if p.has("curtain"):
+		var cc: Color = p.curtain
+		put.call(Vector3(w + 0.5, 0.025, 0.025), Vector3(0, h + 0.12, 0.1), Color("#c8ced6"))
+		for side in [-1.0, 1.0]:
+			for i in 6:
+				# 一道道褶子：薄片左右折着摆
+				var fold := basis * Basis(Vector3.UP, 0.75 if i % 2 else -0.75)
+				var at_ := Vector3(side * (w / 2 + 0.16 - i * 0.055), h / 2 - 0.02, 0.1)
+				b.box_x(Vector3(0.078, h + 0.26, 0.008), Transform3D(fold, pos + basis * at_), cc if i % 2 else cc.darkened(0.06), false)
 
 
-static func _shop(b: Batch, body: StaticBody3D, root: Node3D, font: Font, p: Dictionary) -> void:
+static func _shop(b: Batch, body: StaticBody3D, root: Node3D, font: Font, p: Dictionary, rng: RandomNumberGenerator) -> void:
 	var x: float = p.x
 	var w: float = p.w
 	var c: Color = p.c
-	b.box(Vector3(w, 3.4, 0.3), Vector3(x, 1.7, 0.15), c.darkened(0.15))
-	b.add_glass(Vector3(w - 1.6, 1.7, 0.02), Transform3D(Basis(), Vector3(x - 0.5, 1.45, 0.32)))
-	b.box(Vector3(1.0, 2.2, 0.04), Vector3(x + w / 2 - 0.8, 1.1, 0.32), c.darkened(0.4))
-	# 遮阳棚：两种颜色相间
-	var n := 8
-	for i in n:
-		b.box(Vector3(w / n, 0.12, 0.9), Vector3(x - w / 2 + (i + 0.5) * w / n, 2.75, 0.75), c if i % 2 == 0 else Color("#fff4e0"))
-	b.box(Vector3(w * 0.7, 0.6, 0.1), Vector3(x, 3.3, 0.36), Color("#2f2a3a"))
-	var t := _sign(font, p.text, 110, Color("#fff4d6"))
+	# 白色的大框、一条发光招牌，里面是亮着的店
+	b.box(Vector3(w, 3.5, 0.2), Vector3(x, 1.75, 0.1), Color("#e9e7e3"))
+	for s in [-1, 1]:
+		b.box(Vector3(0.3, 3.5, 0.45), Vector3(x + s * (w / 2 - 0.15), 1.75, 0.22), Color("#f7f6f3"))
+	b.box(Vector3(w, 0.72, 0.5), Vector3(x, 3.2, 0.25), c)
+	b.box(Vector3(w, 0.05, 0.54), Vector3(x, 2.82, 0.27), Color("#fffaf0"), false, 0.9, false)
+	Scenery.storefront(b, Transform3D(Basis(), Vector3(x, 0, 0.2)), w - 0.6, 2.8, p.kind, Color("#59606b"), rng)
+	var t := _sign(font, p.text, 110, Color("#ffffff"))
 	t.billboard = BaseMaterial3D.BILLBOARD_DISABLED
-	t.position = Vector3(x, 3.3, 0.43)
+	t.outline_size = 0
+	t.position = Vector3(x, 3.2, 0.52)
 	root.add_child(t)
-	# 柜台
-	b.box(Vector3(w * 0.5, 0.95, 0.5), Vector3(x - 0.4, 0.475, 0.75), Color("#efe6d6"))
+	if p.kind == "claw":
+		for i in 4:
+			Scenery.decor(b, root, {"d": "claw", "x": x + (i - 1.5) * 1.15, "z": 0.66, "c": [Color("#e7a3b4"), Color("#8fc0c9"), Color("#f0cf86"), Color("#b7a5d1")][i]}, rng)
+	else:
+		# 柜台：木头面板 + 白台面
+		b.box(Vector3(w * 0.5, 0.9, 0.45), Vector3(x - 0.4, 0.45, 0.78), c.lightened(0.25))
+		b.box(Vector3(w * 0.5 + 0.1, 0.05, 0.55), Vector3(x - 0.4, 0.925, 0.78), Color("#fbfaf7"))
 	_shape(body, Vector3(w, 1.2, 1.0), Vector3(x, 0.6, 0.5))
 
 
-static func _building(b: Batch, walls: StaticBody3D, root: Node3D, font: Font, p: Dictionary, size: Vector2) -> void:
+static func _building(b: Batch, walls: StaticBody3D, root: Node3D, font: Font, p: Dictionary, size: Vector2, rng: RandomNumberGenerator) -> void:
 	var x: float = p.x
 	var z: float = p.z
 	var w: float = p.w
@@ -364,40 +520,33 @@ static func _building(b: Batch, walls: StaticBody3D, root: Node3D, font: Font, p
 	var h: float = p.h
 	var y0: float = p.get("y", 0.0)
 	var c: Color = p.c
-	var win: Color = p.get("win", Color("#a8c4dc"))
-	b.box(Vector3(w, h, d), Vector3(x, y0 + h / 2, z), c)
-	b.box(Vector3(w + 0.3, 0.3, d + 0.3), Vector3(x, y0 + h + 0.15, z), c.darkened(0.2))
+	b.box(Vector3(w, h, d), Vector3(x, y0 + h / 2, z), c, false)
+	# 女儿墙和楼顶的水箱、机房
+	b.box(Vector3(w + 0.2, 0.5, d + 0.2), Vector3(x, y0 + h + 0.15, z), c.lightened(0.3), false)
+	b.box(Vector3(w * 0.22, 1.6, d * 0.3), Vector3(x + w * 0.2, y0 + h + 1.0, z), c.darkened(0.08), false)
 	if y0 > -1:
 		_shape(walls, Vector3(w, h, d), Vector3(x, h / 2, z))
 	if p.has("text"):
-		# 店面：整面玻璃 + 招牌
-		var front_z := z + d / 2 if z < size.y / 2 else z - d / 2
-		var dir := 1.0 if z < size.y / 2 else -1.0
-		b.glow_box(Vector3(w - 1.0, 2.4, 0.04), Vector3(x, 1.3, front_z + dir * 0.03), win)
-		b.box(Vector3(w, 0.8, 0.2), Vector3(x, 3.1, front_z + dir * 0.1), p.get("sign", Color("#3fa38f")))
+		# 便利店：整面玻璃、货架、三色招牌
+		var front := Transform3D(Basis() if z < size.y / 2 else Basis(Vector3.UP, PI), Vector3(x, 0, z + d / 2 if z < size.y / 2 else z - d / 2))
+		Scenery.storefront(b, front, w - 0.5, 2.6, "goods", Color("#e9ecec"), rng)
+		for i in 3:
+			b.box_x(Vector3(w, [0.5, 0.14, 0.14][i], 0.22), front * Transform3D(Basis(), Vector3(0, [3.28, 2.96, 2.82][i], 0.11)), [p.sign, Color("#ffffff"), Color("#e8934a")][i], false, 0.3)
 		var t := _sign(font, p.text, 120, Color("#ffffff"))
 		t.billboard = BaseMaterial3D.BILLBOARD_DISABLED
-		t.position = Vector3(x, 3.1, front_z + dir * 0.22)
-		if dir < 0:
-			t.rotation.y = PI
+		t.outline_size = 0
+		t.transform = front * Transform3D(Basis(), Vector3(0, 3.28, 0.23))
 		root.add_child(t)
 		return
-	# 窗户格子：朝着场地那几面
-	var floors := int(h / 3.2)
-	var cols := int(w / 2.6)
-	var faces := []
-	if z + d / 2 <= 0.5 or y0 < -1:
-		faces.append(1.0)
-	if z - d / 2 >= size.y - 0.5 or y0 < -1:
-		faces.append(-1.0)
-	for f: float in faces:
-		var fz: float = z + f * (d / 2 + 0.03)
-		for fl in floors:
-			if fl == 0 and y0 > -1:
-				continue
-			for ci in cols:
-				var wx := x - w / 2 + (ci + 0.5) * w / cols
-				b.glow_box(Vector3(1.4, 1.5, 0.04), Vector3(wx, y0 + fl * 3.2 + 1.6, fz), win)
+	# 朝着场地的几面才有窗。远处的楼只画玻璃，不画窗框
+	var down := y0 < -1
+	var near := Vector2(x, z).distance_to(size / 2) < 40
+	var mid := size / 2
+	for f: Array in [[Vector3(0, 0, 1), d, w, mid.y > z + d / 2], [Vector3(0, 0, -1), d, w, mid.y < z - d / 2], [Vector3(1, 0, 0), w, d, down and mid.x > x + w / 2], [Vector3(-1, 0, 0), w, d, down and mid.x < x - w / 2]]:
+		if f[3]:
+			var n: Vector3 = f[0]
+			var xf := Transform3D(Basis(Vector3.UP, atan2(n.x, n.z)), Vector3(x, y0, z) + n * f[1] / 2)
+			Scenery.facade(b, xf, f[2], h, c, p.get("ground", "window"), near, rng)
 
 
 static func _fence(b: Batch, body: StaticBody3D, p: Dictionary) -> void:
@@ -408,7 +557,7 @@ static func _fence(b: Batch, body: StaticBody3D, p: Dictionary) -> void:
 	var yaw := atan2(e.x - a.x, e.y - a.y)
 	var basis := Basis(Vector3.UP, yaw)
 	var mid := Vector3((a.x + e.x) / 2, 0, (a.y + e.y) / 2)
-	var col := Color("#8f9aa4")
+	var col: Color = p.get("c", Color("#a9b3bb"))
 	var n := maxi(1, int(len / 2.0))
 	for i in n + 1:
 		var t := float(i) / n
@@ -432,32 +581,11 @@ static func _hoop(b: Batch, body: StaticBody3D, x: float, z: float, r: float) ->
 	b.box_x(Vector3(1.8, 1.05, 0.05), Transform3D(basis, o + basis * Vector3(0, 3.35, 0.9)), Color("#f6f6f4"))
 	b.box_x(Vector3(0.6, 0.45, 0.06), Transform3D(basis, o + basis * Vector3(0, 3.15, 0.92)), Color("#e05a3a"))
 	b.box_x(Vector3(0.48, 0.03, 0.48), Transform3D(basis, o + basis * Vector3(0, 3.05, 1.18)), Color("#e05a3a"), false)
+	for i in 4:
+		for k in 5:
+			var at := Vector3(-0.2 + k * 0.1, 2.82, -0.22).rotated(Vector3.UP, i * PI / 2) + Vector3(0, 0, 1.18)
+			b.box_x(Vector3(0.012, 0.42, 0.012), Transform3D(basis, o + basis * at), Color("#f4f4f0"), false)
 	_shape(body, Vector3(0.3, 3, 0.3), o + Vector3(0, 1.5, 0))
-
-
-static func _tree(root: Node3D, body: StaticBody3D, x: float, z: float, s: float) -> void:
-	var trunk := MeshInstance3D.new()
-	var cm := CylinderMesh.new()
-	cm.top_radius = 0.12 * s
-	cm.bottom_radius = 0.18 * s
-	cm.height = 2.2 * s
-	cm.radial_segments = 7
-	trunk.mesh = cm
-	trunk.position = Vector3(x, 1.1 * s, z)
-	trunk.material_override = Toon.solid(Color("#7a5a40"))
-	root.add_child(trunk)
-	for c in [[Vector3(0, 2.9, 0), 1.3], [Vector3(0.5, 2.4, 0.3), 0.9], [Vector3(-0.5, 2.5, -0.2), 0.95], [Vector3(0.1, 3.6, 0.1), 0.8]]:
-		var m := MeshInstance3D.new()
-		var sm := SphereMesh.new()
-		sm.radius = c[1] * s
-		sm.height = c[1] * s * 1.8
-		sm.radial_segments = 10
-		sm.rings = 6
-		m.mesh = sm
-		m.position = Vector3(x, 0, z) + c[0] * s
-		m.material_override = Toon.solid(Color("#6f9e58"))
-		root.add_child(m)
-	_shape(body, Vector3(0.4, 2, 0.4) * s, Vector3(x, 1, z))
 
 
 # ---------------------------------------------------------------- 地板花纹
@@ -467,7 +595,7 @@ static func _floor(root: Node3D, size: Vector2, color: Color, kind: String) -> v
 	pm.size = size
 	mi.mesh = pm
 	mi.position = Vector3(size.x / 2, 0, size.y / 2)
-	var tile: float = {"wood": 2.0, "tile": 1.2, "marble": 2.0, "grass": 4.0, "concrete": 2.0, "paving": 1.0}.get(kind, 1.0)
+	var tile: float = {"wood": 2.0, "tile": 1.2, "marble": 2.0, "grass": 4.0, "concrete": 2.0, "paving": 1.0, "terrazzo": 1.6}.get(kind, 1.0)
 	var m: ShaderMaterial = Toon.solid(color, false).duplicate()
 	m.set_shader_parameter("tex", _pattern(kind))
 	m.set_shader_parameter("use_tex", true)
@@ -498,6 +626,9 @@ static func _pattern(kind: String) -> Texture2D:
 						v = 0.72
 				"tile":
 					v = 0.8 if (x % 64 < 2 or y % 64 < 2) else (0.97 if ((x / 64 + y / 64) % 2 == 0) else 0.92)
+				"terrazzo":
+					# 水磨石：浅底子上撒一点点深浅小石子，大块分格
+					v = 0.86 if (x % 128 < 1 or y % 128 < 1) else 0.97 - (rng.randf_range(0.05, 0.16) if rng.randf() < 0.07 else 0.0)
 				"marble":
 					v = 0.82 if (x % 128 < 2 or y % 128 < 2) else 0.98 - 0.04 * sin((x + y * 0.7) * 0.08)
 				"concrete":
@@ -517,7 +648,10 @@ static func _pattern(kind: String) -> Texture2D:
 # ---------------------------------------------------------------- 小工具
 static func _ensure_materials() -> void:
 	if glass == null:
-		glass = Toon.solid(Color("#bcd8f0"), false, 0.9).duplicate()
+		glass = ShaderMaterial.new()
+		glass.shader = WINDOW
+		panes = ShaderMaterial.new()
+		panes.shader = PANE
 
 
 static func _model(path: String) -> Node3D:
@@ -568,10 +702,12 @@ static func _sign(font: Font, text: String, size: int, color: Color) -> Label3D:
 	return l
 
 
-# 把很多方块合成一个网格（顶点颜色）。分三类：普通（投影、有描边）、发光、不投影（墙、天花板）
+# 把很多方块合成一个网格（顶点颜色）。分三类：普通（投影）、发光、不投影。
+# bevel：棱边削掉一点，边缘会接到光，不像积木
 class Batch:
 	var groups := {}   # key -> SurfaceTool
 	var glass_st: SurfaceTool
+	var pane_st: SurfaceTool
 
 	func _st(key: String) -> SurfaceTool:
 		if not groups.has(key):
@@ -580,11 +716,19 @@ class Batch:
 			groups[key] = st
 		return groups[key]
 
-	func box(size: Vector3, center: Vector3, color: Color, outline := true, glow := 0.0, shadow := true) -> void:
-		box_x(size, Transform3D(Basis(), center), color, outline, glow, shadow)
+	func box(size: Vector3, center: Vector3, color: Color, bevel := true, glow := 0.0, shadow := true) -> void:
+		box_x(size, Transform3D(Basis(), center), color, bevel, glow, shadow)
 
-	func glow_box(size: Vector3, center: Vector3, color: Color) -> void:
-		box_x(size, Transform3D(Basis(), center), color, false, 0.7)
+	# 楼上的一块窗玻璃。lit：0～1，晚上亮不亮（存在顶点颜色的透明度里）
+	func pane(size: Vector2, xf: Transform3D, color: Color, lit: float) -> void:
+		if pane_st == null:
+			pane_st = SurfaceTool.new()
+			pane_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		for uv: Vector2 in [Vector2(0, 0), Vector2(1, 1), Vector2(1, 0), Vector2(0, 0), Vector2(0, 1), Vector2(1, 1)]:
+			pane_st.set_color(Color(color, lit))
+			pane_st.set_uv(uv)
+			pane_st.set_normal(xf.basis.z)
+			pane_st.add_vertex(xf * Vector3((uv.x - 0.5) * size.x, (uv.y - 0.5) * size.y, 0))
 
 	func add_glass(size: Vector3, xf: Transform3D) -> void:
 		if glass_st == null:
@@ -592,13 +736,67 @@ class Batch:
 			glass_st.begin(Mesh.PRIMITIVE_TRIANGLES)
 		_add(glass_st, size, xf, Color.WHITE)
 
-	func box_x(size: Vector3, xf: Transform3D, color: Color, outline := true, glow := 0.0, shadow := true) -> void:
-		var key := "o" if outline else "n"
+	func box_x(size: Vector3, xf: Transform3D, color: Color, bevel := true, glow := 0.0, shadow := true) -> void:
+		var key := "n"
 		if glow > 0:
 			key = "g%.1f" % glow
 		elif not shadow:
 			key = "w"
-		_add(_st(key), size, xf, color)
+		var cut := clampf(minf(size.x, minf(size.y, size.z)) * 0.3, 0.0, 0.015)
+		if bevel and cut > 0.003:
+			_add_bevel(_st(key), size, xf, color, cut)
+		else:
+			_add(_st(key), size, xf, color)
+
+	# 削了棱的方块：6 个面 + 12 条斜边 + 8 个角
+	static func _add_bevel(st: SurfaceTool, size: Vector3, xf: Transform3D, color: Color, c: float) -> void:
+		var h := size / 2
+		var quad := func(pts: Array, n: Vector3) -> void:
+			# 让正面朝外（Godot 顺时针是正面）
+			if (pts[1] - pts[0]).cross(pts[2] - pts[0]).dot(n) > 0:
+				pts.reverse()
+			var wn := (xf.basis * n).normalized()
+			for i in ([0, 1, 2, 0, 2, 3] if pts.size() == 4 else [0, 1, 2]):
+				st.set_color(color)
+				st.set_normal(wn)
+				st.add_vertex(xf * pts[i])
+		for a in 3:
+			var u := (a + 1) % 3
+			var v := (a + 2) % 3
+			for s: float in [-1.0, 1.0]:
+				var n := Vector3.ZERO
+				n[a] = s
+				var pts := []
+				for k in [[-1, -1], [1, -1], [1, 1], [-1, 1]]:
+					var q := Vector3.ZERO
+					q[a] = s * h[a]
+					q[u] = k[0] * (h[u] - c)
+					q[v] = k[1] * (h[v] - c)
+					pts.append(q)
+				quad.call(pts, n)
+				for s2: float in [-1.0, 1.0]:
+					# a 面和 u 面之间的斜边，沿着 v 走
+					var e := []
+					for k in [[0, -1], [0, 1], [1, 1], [1, -1]]:
+						var q := Vector3.ZERO
+						q[a] = s * (h[a] - (c if k[0] else 0.0))
+						q[u] = s2 * (h[u] - (0.0 if k[0] else c))
+						q[v] = k[1] * (h[v] - c)
+						e.append(q)
+					var en := Vector3.ZERO
+					en[a] = s
+					en[u] = s2
+					quad.call(e, en.normalized())
+		for sx: float in [-1.0, 1.0]:
+			for sy: float in [-1.0, 1.0]:
+				for sz: float in [-1.0, 1.0]:
+					var sg := Vector3(sx, sy, sz)
+					var pts := []
+					for a in 3:
+						var q := (h - Vector3.ONE * c) * sg
+						q[a] = h[a] * sg[a]
+						pts.append(q)
+					quad.call(pts, sg.normalized())
 
 	static func _add(st: SurfaceTool, size: Vector3, xf: Transform3D, color: Color) -> void:
 		var h := size / 2
@@ -618,7 +816,7 @@ class Batch:
 				st.set_normal(n)
 				st.add_vertex(v[i])
 
-	func build(root: Node3D, glass_mat: Material) -> void:
+	func build(root: Node3D, glass_mat: Material, pane_mat: Material) -> void:
 		for key in groups:
 			var st: SurfaceTool = groups[key]
 			var mi := MeshInstance3D.new()
@@ -626,7 +824,7 @@ class Batch:
 			var glow := 0.0
 			if key.begins_with("g"):
 				glow = float(key.substr(1))
-			var m := Toon.vertex_color(key == "o", glow)
+			var m := Toon.vertex_color(glow)
 			mi.material_override = m
 			if key == "w" or glow > 0:
 				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -637,3 +835,9 @@ class Batch:
 			gm.material_override = glass_mat
 			gm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			root.add_child(gm)
+		if pane_st:
+			var pm := MeshInstance3D.new()
+			pm.mesh = pane_st.commit()
+			pm.material_override = pane_mat
+			pm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			root.add_child(pm)

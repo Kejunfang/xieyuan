@@ -1,8 +1,7 @@
-# 用 Blender 生成角色模型：身体、脸（表情贴图）、头发、校服、骨骼、动画，导出到 game/assets/characters/。
+# 旧的角色模型（脚本生成），现在只有骨骼动作还在用：tools/import_vroid.py 从这里拿身高（CAST）和动作（pose_frame）。
 #
-# 运行（在项目根目录）：
-#   blender -b --factory-startup -P tools/make_characters.py            # 全部
-#   blender -b --factory-startup -P tools/make_characters.py -- me xiaoman   # 只做这几个
+# 直接运行会用旧模型盖掉 game/assets/characters/ 里 VRoid 做的角色，所以要写上 --old-models 才会真的生成：
+#   blender -b --factory-startup -P tools/make_characters.py -- --old-models me xiaoman
 #
 # 风格：参考女神异闻录系列的做法（接近正常的身材比例、明暗两色的卡通渲染、成束的头发、
 # 细描边），但长相、发型、校服都是自己设计的。所有尺寸单位是米，Blender 里 Z 朝上，角色面朝 -Y。
@@ -1475,14 +1474,137 @@ def arm_base(rig, s, pose, t):
         q["upper_arm_" + s] = toward(rig, "upper_arm_" + s, DOWN, 27) @ Quaternion()
         q["upper_arm_" + s] = bone_axis_rot(rig, "upper_arm_" + s, X, 8) @ q["upper_arm_" + s]
         q["forearm_" + s] = toward(rig, "forearm_" + s, FWD, 38) @ toward(rig, "forearm_" + s, (-sgn, 0, 0), 25)
-    elif pose == "front":
-        q["upper_arm_" + s] = bone_axis_rot(rig, "upper_arm_" + s, X, -14) @ toward(rig, "upper_arm_" + s, DOWN, 36)
-        q["forearm_" + s] = toward(rig, "forearm_" + s, (-sgn * 0.8, -0.6, 0), 62)
-        q["hand_" + s] = toward(rig, "hand_" + s, (-sgn, 0, 0), 20)
+    elif pose == "front":    # 双手轻轻叠在身前，右手在外
+        out = 7 if s == "R" else 0
+        q["upper_arm_" + s] = bone_axis_rot(rig, "upper_arm_" + s, X, -14 - out * .5) @ toward(rig, "upper_arm_" + s, DOWN, 33)
+        q["forearm_" + s] = toward(rig, "forearm_" + s, (-sgn * 0.8, -0.5, 0), 44 + out * .5)
+        q["hand_" + s] = toward(rig, "hand_" + s, DOWN, 8)
     elif pose == "behind":
         q["upper_arm_" + s] = bone_axis_rot(rig, "upper_arm_" + s, X, 16) @ toward(rig, "upper_arm_" + s, DOWN, 33)
         q["forearm_" + s] = toward(rig, "forearm_" + s, (-sgn * 0.8, 0.6, 0), 55)
     return q
+
+
+def turned(rig, q, loc, bone):
+    """按已经摆好的上级骨头，算这根骨头的根部现在在哪、上级一共转了多少（都用世界方向）"""
+    chain = []
+    b = rig.data.bones[bone]
+    while b:
+        chain.append(b)
+        b = b.parent
+    chain.reverse()
+    D, pos, prev = Quaternion(), None, None
+    for b in chain:
+        pos = b.head_local + loc if prev is None else pos + D @ (b.head_local - prev.head_local)
+        if b.name == bone:
+            break
+        m = b.matrix_local.to_quaternion()
+        D = D @ (m @ q.get(b.name, Quaternion()) @ m.inverted())
+        prev = b
+    return pos, D
+
+
+def aim(rig, q, bone, D, want):
+    """让 bone 转到 want（世界方向的总旋转），D 是它上级的总旋转"""
+    m = rig.data.bones[bone].matrix_local.to_quaternion()
+    q[bone] = m.inverted() @ (D.inverted() @ want) @ m
+
+
+def two_bones(a, b, root, goal, pole):
+    """两段骨头长 a、b，从 root 伸到 goal，中间的关节往 pole 那边弯。返回两段各自的方向"""
+    d = goal - root
+    n = min(d.length, (a + b) * .995)
+    d.normalize()
+    side = Vector(pole) - d * Vector(pole).dot(d)
+    side.normalize()
+    k = (a * a + n * n - b * b) / (2 * a * n)
+    mid = d * (a * k) + side * (a * math.sqrt(max(0, 1 - k * k)))
+    return mid.normalized(), (d * n - mid).normalized()
+
+
+def arm_to(rig, q, loc, s, wrist, pole, point, palm):
+    """手腕放到 wrist，手肘往 pole 弯，手指朝 point，手心朝 palm"""
+    B = rig.data.bones
+    ua, fa, ha = B["upper_arm_" + s], B["forearm_" + s], B["hand_" + s]
+    q["shoulder_" + s] = Quaternion()
+    root, D = turned(rig, q, loc, "upper_arm_" + s)
+    d1, d2 = two_bones(ua.length, fa.length, root, Vector(wrist), pole)
+    r1, r2 = (ua.tail_local - ua.head_local).normalized(), (fa.tail_local - fa.head_local).normalized()
+    w1 = (D @ r1).rotation_difference(d1) @ D
+    w2 = (w1 @ r2).rotation_difference(d2) @ w1
+    # 手：静止时手指朝 r3，手心朝 p3（绑定姿势是 A 字，手心朝下偏里）
+    sgn = 1 if s == "L" else -1
+    r3 = (ha.tail_local - ha.head_local).normalized()
+
+    def frame(d, n):
+        d = Vector(d).normalized()
+        n = Vector(n)
+        n = (n - d * n.dot(d)).normalized()
+        return Matrix((d, n, d.cross(n))).transposed()
+    w3 = (frame(point, palm) @ frame(r3, (-sgn * .766, 0, -.643)).inverted()).to_quaternion()
+    # 手腕拧的一半分给前臂，不然手腕会拧成麻花
+    rel = w3 @ w2.inverted()
+    twist = 2 * math.atan2(Vector((rel.x, rel.y, rel.z)).dot(d2), rel.w)
+    twist = (twist + math.pi) % (2 * math.pi) - math.pi
+    w2 = Quaternion(d2, twist * .6) @ w2
+    aim(rig, q, "upper_arm_" + s, D, w1)
+    aim(rig, q, "forearm_" + s, w1, w2)
+    aim(rig, q, "hand_" + s, w2, w3)
+
+
+def hold_arms(rig, q, loc):
+    """两只手在肚子前面捧着一样东西（杯子、本子）"""
+    c, D = turned(rig, q, loc, "chest")
+    for s, sgn in (("L", 1), ("R", -1)):
+        at = c + D @ Vector((sgn * .062, -.235, -.035))
+        arm_to(rig, q, loc, s, at, (sgn * .75, .35, -.8), (-sgn * .42, -.75, .3), (-sgn, .1, .12))
+
+
+SITS = ("sit", "sit_desk", "sit_back", "sit_hold")
+SEAT = 0.455     # 椅面离地多高：课椅、长凳、沙发、看台都差不多
+
+
+def sit_pose(rig, name, q, br, nod):
+    """坐着的各种姿势。大腿贴着椅面，脚底踩在地上：按每个人的腿长算。返回 hips 的位移
+    sit：手放腿上；sit_desk：手放桌上；sit_back：反着坐，胳膊叠在椅背上；sit_hold：捧着东西"""
+    B = rig.data.bones
+    girl = B["thigh_L"].head_local.x < 0.08    # 女生的胯窄一点
+    joint = SEAT + (0.06 if girl else 0.085)     # 髋关节离地 = 椅面 + 大腿下半边的厚度
+    loc = Vector((0, 0.02, joint - B["thigh_L"].head_local.z))
+    lean = {"sit_back": 9, "sit_desk": 6}.get(name, 3)
+    q["spine"] = bone_axis_rot(rig, "spine", X, lean * .5)
+    q["chest"] = bone_axis_rot(rig, "chest", X, lean * .5 - 1.0 * br)
+    q["head"] = bone_axis_rot(rig, "head", X, {"sit_back": -4, "sit_desk": 4}.get(name, 3) + 1.2 * nod)
+    for s, sgn in (("L", 1), ("R", -1)):
+        # 膝盖往外开多少度：女生并拢，反着坐要跨过椅背
+        out = math.radians(50 if name == "sit_back" else (-5 if girl else 9))
+        root, D = turned(rig, q, loc, "thigh_" + s)
+        th = Vector((sgn * math.sin(out), -math.cos(out), 0))
+        ankle = B["foot_" + s].head_local.z
+        c = min(1, (joint - ankle) / B["shin_" + s].length)
+        # 桌子底下脚往回收，别踢到横杆；别的时候往前伸一点
+        back = 1 if name in ("sit_desk", "sit_back") else -1
+        sh = Vector((0, back * math.sqrt(1 - c * c), -c))
+        w = D
+        for b, d in (("thigh_" + s, th), ("shin_" + s, sh)):
+            r = (B[b].tail_local - B[b].head_local).normalized()
+            # 先绕 X 轴往前抬，再绕竖轴往外开：膝盖骨朝上，不会歪
+            yaw = Quaternion(Z, math.atan2(th.x, -th.y)) if b.startswith("thigh") else Quaternion(Z, math.atan2(th.x, -th.y) * (.5 if name == "sit_back" else 0))
+            flat = yaw.inverted() @ d
+            new = yaw @ Quaternion(X, math.atan2(flat.y, -flat.z) - math.atan2(r.y, -r.z))
+            aim(rig, q, b, w, new)
+            w = new
+        aim(rig, q, "foot_" + s, w, Quaternion(Z, sgn * math.radians(25 if name == "sit_back" else (0 if girl else 6))))
+        top = joint + (0.062 if girl else 0.082)     # 大腿上面
+        if name == "sit":
+            arm_to(rig, q, loc, s, (sgn * (.06 if girl else .115), -.2, top + .035), (sgn, .5, -.3), (-sgn * (.5 if girl else .15), -1, -.12), (0, -.1, -1))
+        elif name == "sit_desk":
+            arm_to(rig, q, loc, s, (sgn * .13, -.33 - .02 * sgn, .79), (sgn, .25, -.5), (-sgn * .75, -.6, -.06), (0, 0, -1))
+        elif name == "sit_back":
+            arm_to(rig, q, loc, s, (-sgn * .07, -.2 - .02 * sgn, .885 + .012 * sgn), (sgn, -.1, -.1), (-sgn, -.1, -.1), (0, 0, -1))
+    if name == "sit_hold":
+        hold_arms(rig, q, loc)
+    return loc
 
 
 def pose_frame(rig, name, p, idle):
@@ -1535,18 +1657,9 @@ def pose_frame(rig, name, p, idle):
         q["head"] = bone_axis_rot(rig, "head", X, -lean * 0.6) @ bone_axis_rot(rig, "head", Z, 4 * s)
         bob = 0.045 if run else 0.018
         loc = Vector((0, 0, bob * (math.cos(2 * two) * 0.5 + 0.5) - bob * 0.9))
-    elif name == "sit":
-        br = math.sin(two)
-        for side in ("L", "R"):
-            q["thigh_" + side] = toward(rig, "thigh_" + side, FWD, 88)
-            q["shin_" + side] = toward(rig, "shin_" + side, (0, 1, 0), 88)
-            q["upper_arm_" + side] = bone_axis_rot(rig, "upper_arm_" + side, X, -25) @ toward(rig, "upper_arm_" + side, DOWN, 32)
-            q["forearm_" + side] = toward(rig, "forearm_" + side, FWD, 60)
-        q["chest"] = bone_axis_rot(rig, "chest", X, -1.2 * br + 4)
-        q["head"] = bone_axis_rot(rig, "head", X, 8 + 1.5 * math.sin(two + 1))
-        pz = rig.data.bones["hips"].head_local.z
-        loc = Vector((0, 0.02, -(pz - 0.55)))
-    elif name in ("give", "wave", "lean", "write", "down"):
+    elif name in SITS:
+        loc = sit_pose(rig, name, q, math.sin(two), math.sin(two + 1))
+    elif name in ("give", "wave", "lean", "write", "down", "hold"):
         # 过场用的姿势：身体轻轻呼吸，手臂摆在固定位置
         br = math.sin(two)
         q["chest"] = bone_axis_rot(rig, "chest", X, -1.2 * br)
@@ -1571,16 +1684,16 @@ def pose_frame(rig, name, p, idle):
             q["upper_arm_R"] = toward(rig, "upper_arm_R", FWD, 88 + 4 * math.sin(two)) @ toward(rig, "upper_arm_R", DOWN, 31)
             q["forearm_R"] = toward(rig, "forearm_R", UP, 38 + 7 * math.sin(two * 3))
             q["head"] = bone_axis_rot(rig, "head", X, -8)
-        else:                   # 低着头看手里的东西
-            for side in ("L", "R"):
-                q.update(arm_base(rig, side, "front", p))
-            q["head"] = bone_axis_rot(rig, "head", X, 22 + 1.0 * br)
-            q["chest"] = bone_axis_rot(rig, "chest", X, 5 - 1.2 * br)
+        else:                   # hold：两只手捧着东西；down：捧着，低头看
+            down = name == "down"
+            q["chest"] = bone_axis_rot(rig, "chest", X, (5 if down else 2) - 1.2 * br)
+            q["head"] = bone_axis_rot(rig, "head", X, (22 if down else 2) + 1.0 * br)
+            hold_arms(rig, q, loc)
     return q, loc
 
 
-ACTIONS = {"idle": 3.0, "walk": 1.0, "run": 0.62, "talk": 2.4, "sit": 3.0,
-    "give": 2.4, "wave": 1.6, "lean": 3.0, "write": 2.0, "down": 3.0}
+ACTIONS = {"idle": 3.0, "walk": 1.0, "run": 0.62, "talk": 2.4, "sit": 3.0, "sit_desk": 3.0, "sit_back": 3.0, "sit_hold": 3.0,
+    "hold": 3.0, "give": 2.4, "wave": 1.6, "lean": 3.0, "write": 2.0, "down": 3.0}
 
 
 def make_actions(rig, idle_pose):
@@ -1676,9 +1789,12 @@ def make(cid):
 
 def main():
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    if "--old-models" not in argv:
+        sys.exit("这会用旧模型盖掉现在的角色。改长相请用 tools/import_vroid.py；真的要旧模型就加上 --old-models")
     names = [a for a in argv if not a.startswith("--")] or list(CAST.keys())
     for n in names:
         make(n)
 
 
-main()
+if __name__ == "__main__":
+    main()

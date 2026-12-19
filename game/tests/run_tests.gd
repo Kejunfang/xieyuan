@@ -8,6 +8,7 @@ const World := preload("res://scripts/world.gd")
 const Cast := preload("res://scripts/cast.gd")
 const Places := preload("res://scripts/places.gd")
 const Person := preload("res://scripts/person.gd")
+const Items := preload("res://scripts/items.gd")
 const PlaceBuilder := preload("res://scripts/place_builder.gd")
 
 var failures := 0
@@ -171,7 +172,8 @@ func _check_invite(story, m: Dictionary) -> void:
 
 # 每个过场指令需要几个参数（第一个总是人，路人/音乐/等待 除外）
 const CMDS := {"镜头": 1, "等待": 0, "音乐": 0, "黑屏": 0, "亮屏": 0, "路人": 1, "全景": 0,
-	"站": 2, "走": 2, "跑": 2, "看": 2, "动作": 2, "特写": 1, "背影": 1, "双人": 2, "过肩": 1}
+	"站": 2, "走": 2, "跑": 2, "看": 2, "动作": 2, "特写": 1, "背影": 1, "双人": 2, "过肩": 1,
+	"拿": 2, "表情": 2, "烟花": 1}
 
 
 # 照着剧本走一遍：选项的每一支都从同样的站位开始走
@@ -211,9 +213,16 @@ func _walk_through(ev: Dictionary, cmds: Array, node: Node3D) -> void:
 		if c.name == "路人":
 			_ok(c.args[0] in ["来", "走"], "%s 写成 > 路人 来 或 > 路人 走" % where)
 			continue
+		if c.name == "烟花":
+			_ok(c.args[0] in ["来", "最后", "停"], "%s 烟花只能写 来 / 最后 / 停" % where)
+			continue
 		_ok(who_ok.call(c.args[0]), "%s %s 不在这个事件的 人物 里" % [where, c.args[0]])
 		if c.name == "双人":
 			_ok(who_ok.call(c.args[1]), "%s %s 不在这个事件的 人物 里" % [where, c.args[1]])
+		if c.name == "拿":
+			_ok(c.args[1] == "空" or Items.ITEMS.has(c.args[1]), "%s 没有这样东西 %s（可用：%s 空）" % [where, c.args[1], " ".join(Items.ITEMS.keys())])
+		if c.name == "表情":
+			_ok(Cast.MOODS.has(c.args[1]), "%s 不认识的表情 %s" % [where, c.args[1]])
 		if c.name == "动作":
 			_ok(c.args[1] == "停" or Person.POSES.has(c.args[1]), "%s 不认识的动作 %s（可用：%s 停）" % [where, c.args[1], " ".join(Person.POSES.keys())])
 		if c.name == "动作":

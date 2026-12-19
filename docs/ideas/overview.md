@@ -104,8 +104,10 @@
 
 - 改做 3D 后，原先看的 LimeZu 像素素材（2D）不再用
 - 画风：卡通渲染（明暗两色、阴影带颜色、迎光一侧的亮边、细描边），参考《女神异闻录》的做法，但人物、发型、校服都是自己设计的
-- 角色：用 Blender 脚本生成（`tools/make_characters.py`）：约 7 头身、成束的头发、表情贴图（眨眼、说话嘴动、剧本里的 [笑] [惊] 等）、原创校服（深藏青外套、每人自己颜色的领带/领结）、骨骼和待机/走/跑/说话/坐，以及过场用的递/招手/靠/写/低头的动画。另有两个路人同学模型
-- 场景：九个地点按真实尺寸搭（室内有墙和天花板），课桌、书架、窗、门、楼等用代码生成；少量家具用 [KayKit](https://kaylousberg.com)（Kay Lousberg）的 CC0 素材，授权文件在 `game/assets/models/kaykit/`
+- 角色：8 个人（6 个角色 + 2 个路人同学）都在 VRoid Studio 里捏，再用 `tools/import_vroid.py` 变成游戏模型：统一校服（藏青背心、白衬衫、每人自己颜色的领带/领结）、表情、骨骼，加上待机/走/跑/说话/坐，以及过场用的递/招手/靠/写/低头的动画。坐姿有四种（手放腿上、手放桌上、反坐椅子、捧着东西），按每个人的腿长算，游戏按面前有什么自动选。手里拿的小东西（关东煮、奶茶、本子……）是代码拼的（`game/scripts/items.gd`），剧本里用 `> 拿` 安排
+- VRoid 原始文件在 `tools/vroid/`（`.vrm` 和 `.vroid`，太大，不提交，自己留备份）
+- 场景：九个地点按真实尺寸搭（室内有墙和天花板），浅色墙面、现代学校和街道的样子。课桌、沙发、床、店面、树、楼等几乎都用代码生成（`game/scripts/scenery.gd`、`place_builder.gd`），天空的云、星星和远处城市是着色器画的。只剩很少几件小东西用 [KayKit](https://kaylousberg.com)（Kay Lousberg）的 CC0 素材，授权文件在 `game/assets/models/kaykit/`
+- 界面：白纸、藏青、批改红三种颜色，直角和斜切，像试卷和撕历。左上角是撕历，现在的时段用红笔圈起来；标题、时段横幅、地图、手机、引导都是同一套（颜色在 `game/scripts/ui.gd` 开头）
 - Kenney 的网站不允许程序下载，没用上；以后可以手动下载补充
 - 字体：思源黑体（Noto Sans SC，OFL 授权），裁剪成常用字以减小网页版体积（`tools/subset_font.py`）
 - 音乐暂时是程序合成的占位曲（`tools/make_music.py`）。替换方法：把同名文件（title / day / dusk / night / mall / quiet）放进 `game/assets/music/`
@@ -131,7 +133,9 @@
 - 网址后面加 `?debug`，第一周结束时会显示隐藏数值
 - 改台词：`game/story/`（说明见 `game/story/怎么改.md`）
 - 改地图：`game/scripts/places.gd`（文件开头有说明）
-- 改角色模型：改 `tools/make_characters.py` 里的 CAST（身高、发型、颜色），然后运行 `blender -b --factory-startup -P tools/make_characters.py`（要装 Blender），会重新生成 `game/assets/characters/*.glb`
+- 改角色长相：在 VRoid Studio 里打开 `tools/vroid/<名字>.vroid` 改，导出 VRM 存成 `tools/vroid/<名字>.vrm`，再运行 `blender -b --factory-startup -P tools/import_vroid.py -- <名字>`（要装 Blender）。身高在 `tools/make_characters.py` 的 CAST 里，发色和裙长在 `tools/import_vroid.py` 的 LOOK 里
+- 不要直接运行 `tools/make_characters.py`，它会用旧的脚本模型盖掉现在的角色（动画还在这个文件里，所以留着）
+- 改了长相以后更新手机头像：`/Applications/Godot.app/Contents/MacOS/Godot --path game -s res://tests/view_models.gd -- --avatars`
 - 检查剧本：`/Applications/Godot.app/Contents/MacOS/Godot --headless --path game -s res://tests/run_tests.gd`
 
 **旧试玩版**（`demo/`，2D 色块）保留作参考：双击 `demo/index.html`。

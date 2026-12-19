@@ -4,11 +4,14 @@ extends Node3D
 
 const Cast := preload("res://scripts/cast.gd")
 const Toon := preload("res://scripts/toon.gd")
+const Items := preload("res://scripts/items.gd")
 
-# 表情图集里的顺序（和 make_characters.py 的 FACES 一致），4 列 × 3 行
-const FACES := ["normal", "blink", "smile", "surprised", "doubt", "nervous", "silent", "angry", "shy", "sigh", "bright", "talk"]
+# 剧本里的表情 → 模型里的变形（tools/import_vroid.py 的 EXPR）
 const MOOD_FACE := {"笑": "smile", "惊": "surprised", "疑": "doubt", "汗": "nervous", "沉默": "silent",
-	"怒": "angry", "羞": "shy", "叹": "sigh", "亮": "bright"}
+	"怒": "angry", "羞": "shy", "叹": "sigh", "亮": "bright", "微笑": "soft", "低落": "sad", "认真": "firm"}
+# 每种表情眨眼时眼皮还要往下走多少（已经半闭着的就少一点，不然会闭过头）、说话时嘴还要张多大
+const BLINK_ROOM := {"smile": 0.75, "silent": 0.7, "shy": 0.7, "sigh": 0.45, "surprised": 1.0, "angry": 0.75, "sad": 0.75, "soft": 0.85}
+const TALK_ROOM := {"smile": 0.5, "bright": 0.35, "surprised": 0.5, "angry": 0.6}
 # 剧本里 > 动作 某人 xxx 能用的动作 → 模型里的动画名
 const POSES := {"坐": "sit", "递": "give", "招手": "wave", "靠": "lean", "写": "write", "低头": "down"}
 # 动画本身的移动速度（米/秒），让脚步和实际移动对上
@@ -25,9 +28,13 @@ var turn_speed := 12.0
 
 var _model: Node3D
 var _anim: AnimationPlayer
-var _face_mat: ShaderMaterial
+var _morph: MeshInstance3D          # 脸：表情是上面的变形
+var _skirt: MeshInstance3D          # 穿裙子的人：坐下时裙子要换个形状
 var _expr := "normal"
 var _expr_time := 0.0
+var _item: Node3D                  # 手里拿的东西（items.gd）
+var _item_name := ""
+var _skel: Skeleton3D
 var _blink := 2.5
 var _blinking := 0.0
 var _mouth := 0.0
@@ -48,9 +55,17 @@ func setup(id: String, font: Font, model := "") -> void:
 	var scene: PackedScene = load("res://assets/characters/%s.glb" % (model if model != "" else id))
 	_model = scene.instantiate()
 	add_child(_model)
-	_face_mat = Toon.apply_character(_model)
+	Toon.apply_character(_model)
+	for n in _model.find_children("*", "MeshInstance3D", true, false):
+		# 引擎按站着时的位置判断在不在画面里，坐下以后镜头一近，脸就整个不画了。放宽一米
+		n.extra_cull_margin = 1.0
+		if n.mesh and n.find_blend_shape_by_name("sit") >= 0:
+			_skirt = n
+		elif n.mesh and n.mesh.get_blend_shape_count() > 0:
+			_morph = n
 	_anim = _model.find_child("AnimationPlayer", true, false)
-	for n in ["idle", "walk", "run", "talk"] + POSES.values():
+	_skel = _model.find_children("*", "Skeleton3D", true, false)[0]
+	for n in ["idle", "walk", "run", "talk", "sit_desk", "sit_back", "sit_hold", "hold"] + POSES.values():
 		if _anim and _anim.has_animation(n):
 			_anim.get_animation(n).loop_mode = Animation.LOOP_LINEAR
 	height = _top_of(_model)
@@ -104,17 +119,30 @@ func show_name(on: bool) -> void:
 	_name_label.visible = on and _name_label.text != ""
 
 
-# 剧本里的 [笑] [惊] ……：换表情，头顶冒一个小符号
-func mood(key: String) -> void:
-	if MOOD_FACE.has(key):
-		_expr = MOOD_FACE[key]
-		_expr_time = 5.0
-	bubble(Cast.MOODS.get(key, ""))
+# 剧本里的 [笑] [惊] ……：换表情，头顶冒一个小符号。保持到这个人说下一句话；
+# 笑、惊这种强烈的，说完几秒就慢慢收回去，不然别人说话时脸一直僵着
+func mood(key: String, with_bubble := true) -> void:
+	_expr = MOOD_FACE.get(key, "normal")
+	_expr_time = INF if key in ["微笑", "低落", "认真", "沉默"] else 6.0
+	if with_bubble and key != "":
+		bubble(Cast.MOODS.get(key, ""))
 
 
 func clear_mood() -> void:
 	_expr = "normal"
-	_expr_time = 0.0
+
+
+# 手里拿一样东西。空字符串 = 放下
+func take(item: String) -> void:
+	if _item:
+		_item.queue_free()
+		_item = null
+	if item == "":
+		return
+	_item = Items.build(item)
+	_item_name = item
+	_item.top_level = true
+	add_child(_item)
 
 
 func bubble(text: String) -> void:
@@ -125,7 +153,7 @@ func bubble(text: String) -> void:
 
 # 头顶现在离地多高：坐下来会矮一截
 func top() -> float:
-	return height - (height * 0.53 - 0.55) if sitting or pose == "sit" else height
+	return height - (height * 0.53 - 0.5) if sitting or pose == "sit" else height
 
 
 # 朝哪个方向。正在转身的话，算转完以后的方向（镜头要按转完的来摆）
@@ -161,10 +189,65 @@ func _play(name: String, blend := 0.2) -> void:
 		_cur = name
 
 
-func _set_face(name: String) -> void:
-	if _face_mat:
-		var i := FACES.find(name)
-		_face_mat.set_shader_parameter("atlas_cell", Vector2(i % 4, i / 4))
+# 坐着时手放哪：紧挨着桌子就放桌上；桌子隔着一截，说明是反着坐在前桌的椅子上，趴在椅背上；都没有就放腿上
+func _seat() -> String:
+	var q := PhysicsPointQueryParameters3D.new()
+	q.collision_mask = 4
+	for d: Array in [[0.45, "sit_desk"], [0.65, "sit_back"]]:
+		q.position = global_position + global_basis.z * d[0] + Vector3.UP * 0.65
+		if get_world_3d().direct_space_state.intersect_point(q, 1):
+			return d[1]
+	return "sit"
+
+
+# 表情慢慢过渡过去，眨眼和说话要快；两样叠在表情上面，笑着也能说话、眨眼
+func _blend_face(delta: float, shut: float, mouth: float) -> void:
+	for i in _morph.mesh.get_blend_shape_count():
+		var n := String(_morph.mesh.get_blend_shape_name(i))
+		var goal := 1.0 if n == _expr else 0.0
+		var rate := 12.0
+		if n == "blink":
+			goal = shut * BLINK_ROOM.get(_expr, 1.0)
+			rate = 40.0
+		elif n == "talk":
+			goal = mouth * TALK_ROOM.get(_expr, 1.0)
+			rate = 28.0
+		_morph.set_blend_shape_value(i, lerpf(_morph.get_blend_shape_value(i), goal, 1.0 - exp(-delta * rate)))
+
+
+func _palm(side: String) -> Vector3:
+	var b := _skel.find_bone("hand_" + side)
+	var t := _skel.global_transform * _skel.get_bone_global_pose(b)
+	# 手心在手腕往指尖 7 厘米、再往手心那面 3 厘米的地方。手心那面：绑定姿势里朝下偏里
+	var rest := (_skel.global_transform * _skel.get_bone_global_rest(b)).basis
+	var inner := global_basis * Vector3(-0.766 if side == "L" else 0.766, -0.643, 0)
+	return t.origin + t.basis.y.normalized() * 0.07 + (t.basis * (rest.inverse() * inner)).normalized() * 0.03
+
+
+# 手里的东西跟着手走：两只手捧着就放在两手中间，坐在桌子前就放桌上，别的时候在右手里。杯子什么时候都是正着的
+func _place_item() -> void:
+	var held := _cur in ["hold", "sit_hold", "down"]
+	var book := Items.BOOKS.has(_item_name)
+	var flat := book or _item_name in ["手机", "信", "清单"]
+	var at := _palm("R")
+	var tilt := 0.0
+	if held:
+		at = (at + _palm("L")) / 2
+		tilt = 0.9 if flat else 0.0
+		if _item_name in ["饭团", "糖盒"]:
+			at += Vector3.UP * 0.05   # 太小，不抬高一点会被手指挡住
+		if flat:
+			at += global_basis.z * 0.03 + Vector3.UP * 0.03
+	elif _cur == "sit_desk":
+		var tall := 0.0
+		for m in _item.find_children("*", "MeshInstance3D", true, false):
+			tall = maxf(tall, (_item.global_transform.affine_inverse() * m.global_transform * m.get_aabb()).position.y * -1)
+		at = global_position + global_basis * Vector3(0.0 if flat else 0.04, 0, 0.42) + Vector3.UP * (0.765 + (0.0 if flat else tall))
+		tilt = PI / 2 if flat else 0.0
+	if book:
+		_item.get_node("open").visible = held or _cur == "sit_desk"
+		_item.get_node("shut").visible = not _item.get_node("open").visible
+	_item.global_transform = Transform3D(global_basis.orthonormalized() * Basis(Vector3.RIGHT, tilt), at)
 
 
 func _process(delta: float) -> void:
@@ -183,8 +266,10 @@ func _process(delta: float) -> void:
 	v.y = 0
 	var sp := v.length()
 	var speed_scale := 1.0
-	if sitting:
-		_play("sit")
+	var both: bool = _item != null and Items.ITEMS[_item_name] == "both"
+	if sitting or (pose == "sit" and sp <= 0.15):
+		var seat := _seat()
+		_play("sit_hold" if both and seat == "sit" else seat)
 	elif sp > 2.4:
 		_play("run", 0.15)
 		speed_scale = sp / RUN_SPEED
@@ -193,31 +278,32 @@ func _process(delta: float) -> void:
 		speed_scale = sp / WALK_SPEED
 	elif pose != "":
 		_play(pose, 0.35)
+	elif both:
+		_play("hold", 0.35)
 	elif talking:
 		_play("talk", 0.3)
 	else:
 		_play("idle", 0.3)
+	if _skirt:
+		var i := _skirt.find_blend_shape_by_name("sit")
+		_skirt.set_blend_shape_value(i, move_toward(_skirt.get_blend_shape_value(i), 1.0 if _cur.begins_with("sit") else 0.0, delta * 5))
 	if _anim:
 		_anim.speed_scale = clampf(speed_scale, 0.6, 1.5)
 	if sp > 0.15:
 		rotation.y = lerp_angle(rotation.y, atan2(v.x, v.z), minf(1, delta * turn_speed))
 
-	# 表情：有剧本表情就用它；没有就平常脸，说话时嘴一张一合，隔几秒眨一次眼
-	if _expr_time > 0:
-		_expr_time -= delta
-		if _expr_time <= 0:
-			_expr = "normal"
+	# 说话时嘴一张一合，隔几秒眨一次眼
 	_blink -= delta
 	if _blink <= 0:
 		_blinking = 0.12
 		_blink = randf_range(2.0, 5.0)
-	var f := _expr
-	if f == "normal":
-		if talking:
-			_mouth += delta
-			if fmod(_mouth, 0.24) < 0.12:
-				f = "talk"
-		if _blinking > 0:
-			f = "blink"
 	_blinking -= delta
-	_set_face(f)
+	_mouth += delta
+	if not talking and _expr != "normal":
+		_expr_time -= delta
+		if _expr_time <= 0:
+			_expr = "normal"
+	if _morph:
+		_blend_face(delta, 1.0 if _blinking > 0 else 0.0, 1.0 if talking and fmod(_mouth, 0.24) < 0.12 else 0.0)
+	if _item:
+		_place_item()

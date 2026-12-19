@@ -9,6 +9,7 @@ const Cast := preload("res://scripts/cast.gd")
 const Places := preload("res://scripts/places.gd")
 const PlaceBuilder := preload("res://scripts/place_builder.gd")
 const Person := preload("res://scripts/person.gd")
+const Fireworks := preload("res://scripts/fireworks.gd")
 const UI := preload("res://scripts/ui.gd")
 const Music := preload("res://scripts/music.gd")
 const CameraRig := preload("res://scripts/camera_rig.gd")
@@ -38,7 +39,7 @@ var extras: Array[Node3D] = []   # 背景里的路人同学
 var placed := {}
 var rig                  # 第三人称镜头（camera_rig.gd）。rig.focus：镜头跟着谁，转折点之前永远是玩家角色
 var sun: DirectionalLight3D
-var sky_mat: ProceduralSkyMaterial
+var sky_mat: ShaderMaterial
 var env: Environment
 var lamps: Array[Node] = []
 var pointer: Label3D
@@ -60,10 +61,12 @@ func _ready() -> void:
 	env = Environment.new()
 	env.background_mode = Environment.BG_COLOR
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	sky_mat = ProceduralSkyMaterial.new()
+	sky_mat = ShaderMaterial.new()
+	sky_mat.shader = load("res://assets/shaders/sky.gdshader")
 	var sky := Sky.new()
 	sky.sky_material = sky_mat
 	env.sky = sky
+	env.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
@@ -142,12 +145,20 @@ func title() -> void:
 	_new_game(GameState.new())
 	enter("classroom")
 	ui.set_hud(false)
+	# 标题后面是还没来人的教室
+	player.visible = false
+	for who in people:
+		people[who].body.visible = false
+	for e in extras:
+		e.visible = false
+	_wide_shot()
 	music.play("title")
 	var old = GameState.load_saved()
 	var buttons := [["开始游戏", false]]
 	if old and old.day < World.PLAYABLE_DAYS:
 		buttons.push_front(["继续上次", true])
 	var resume = await ui.card("毕业前三十天", ["（暂定名）"], buttons)
+	player.visible = true
 	ui.set_hud(true)
 	if not resume:
 		await start_slot()
@@ -459,10 +470,14 @@ func _end_talk() -> void:
 	_staged = false
 	me.pose = ""
 	_talk_with = ""
+	_fireworks("停")
 	me.clear_mood()
+	me.take("")
 	me.talking = false
 	for who in people:
 		people[who].look.talking = false
+		people[who].look.clear_mood()
+		people[who].look.take("")
 
 
 # ---------- 地点 ----------
@@ -600,47 +615,54 @@ func map_info(map: String) -> Dictionary:
 func _apply_time() -> void:
 	var data: Dictionary = Places.PLACES[state.loc]
 	var outdoor: bool = data.get("outdoor", false)
-	# 太阳颜色、太阳亮度、环境光颜色、环境光亮度、天顶色、地平线色、窗户颜色
+	# 网页用的渲染方式里，太阳光是按屏幕亮度直接叠上去的，所以亮度数字要很小，大了肤色会发黄发绿
+	# 太阳颜色、太阳亮度、环境光颜色、环境光亮度、天顶色、地平线色、人物柔光
 	var pal: Array = [
-		[Color("#fff6e6"), 0.72, Color("#c4cce4"), 0.56, Color("#6fa6dc"), Color("#cfe2f2"), Color("#d8ecff")],
-		[Color("#ffc58a"), 0.7, Color("#d8b4a8"), 0.5, Color("#7f8fc8"), Color("#f6b483"), Color("#ffd6a0")],
-		[Color("#8fa0e0"), 0.32, Color("#5a6496"), 0.5, Color("#141a3a"), Color("#3a3f70"), Color("#2a3460")],
+		[Color("#fff0d8"), 0.11 if outdoor else 0.3, Color("#e6ebf6"), 0.66 if outdoor else 0.56, Color("#4f9fe6"), Color("#cfe8f8"), Color("#84827e")],
+		[Color("#ffd9a6"), 0.1 if outdoor else 0.28, Color("#f3dcd8") if outdoor else Color("#f2e4d4"), 0.62 if outdoor else 0.56, Color("#6f8fd0"), Color("#ffcf9e"), Color("#8a7666")],
+		[Color("#9fb2f0"), 0.03, Color("#a9b2e0"), 0.5, Color("#141d45"), Color("#4a5490"), Color("#50587c")],
 	][state.slot]
 	sun.light_color = pal[0]
 	sun.light_energy = pal[1]
 	sun.rotation_degrees = [Vector3(-55, -35, 0), Vector3(-24, -70, 0), Vector3(-60, 30, 0)][state.slot]
 	env.ambient_light_color = pal[2]
 	env.ambient_light_energy = pal[3]
-	sky_mat.sky_top_color = pal[4]
-	sky_mat.sky_horizon_color = pal[5]
-	sky_mat.ground_horizon_color = pal[5]
-	sky_mat.ground_bottom_color = pal[5].darkened(0.4)
-	sky_mat.sun_angle_max = 0.0
-	PlaceBuilder.glass.set_shader_parameter("albedo", pal[6])
+	sky_mat.set_shader_parameter("top", pal[4])
+	sky_mat.set_shader_parameter("horizon", pal[5])
+	sky_mat.set_shader_parameter("night", 1.0 if state.slot == 2 else 0.0)
+	sky_mat.set_shader_parameter("skyline", 0.0 if data.has("ground_y") else 1.0)
+	PlaceBuilder.panes.set_shader_parameter("sky", pal[5])
+	PlaceBuilder.panes.set_shader_parameter("night", 1.0 if state.slot == 2 else 0.0)
+	PlaceBuilder.glass.set_shader_parameter("albedo", pal[5])
+	PlaceBuilder.glass.set_shader_parameter("sky_top", pal[4])
+	PlaceBuilder.glass.set_shader_parameter("night", 1.0 if state.slot == 2 else 0.0)
 	if outdoor:
 		env.background_mode = Environment.BG_SKY
 		env.fog_enabled = true
 		env.fog_light_color = pal[5]
-		env.fog_density = 0.004
+		env.fog_density = 0.007
 		env.fog_sky_affect = 0.0
 	else:
 		env.background_mode = Environment.BG_COLOR
 		env.background_color = Color("#14121c")
 		env.fog_enabled = false
+		# 室内的光主要靠窗外漫进来，太阳只从窗洞里照进几块
+		env.ambient_light_energy = [1.08, 0.95, 0.85][state.slot]
 	if state.slot == 2 and not outdoor:
-		# 晚上在室内：开着灯，暖色
-		sun.light_color = Color("#ffe6c4")
-		sun.light_energy = 0.45
-		env.ambient_light_color = Color("#d8c0a0")
-		env.ambient_light_energy = 0.5
+		# 晚上在室内：开着灯，只暖一点点。人和墙用的是同一份环境光，太黄了皮肤会发橙
+		env.ambient_light_color = Color("#f3e9de")
+		pal[6] = Color("#7c766f")
+	# 室外太阳直接晒到，柔光只留一点点，不然皮肤会过曝
+	var key: Color = pal[6].srgb_to_linear() * (0.15 if outdoor and state.slot < 2 else 1.0)
+	RenderingServer.global_shader_parameter_set("key_light", Vector3(key.r, key.g, key.b))
 	for l in lamps:
 		l.queue_free()
 	lamps.clear()
 	if state.slot == 2:
 		for pos in place.get_meta("lamps").slice(0, 4):
 			var o := OmniLight3D.new()
-			o.light_color = Color("#ffd49a")
-			o.light_energy = 1.0 if outdoor else 0.8
+			o.light_color = Color("#ffe6c8")
+			o.light_energy = 0.45 if outdoor else 0.35
 			o.omni_range = 8.0
 			o.position = pos
 			place.add_child(o)
@@ -965,8 +987,8 @@ func menu_time() -> void:
 # ---------- 给 world.run 用的显示接口 ----------
 func show_line(who: String, mood: String, text: String) -> void:
 	var look: Node3D = me if who == "me" else (people[who].look if people.has(who) else null)
-	if look and mood != "":
-		look.mood(mood)
+	if look:
+		look.mood(mood)   # 没写表情就回到平常脸
 	if look and who != "me" and not _fixed_shot:
 		if look.pose == "":   # 坐着、靠着、写字的时候不转身
 			look.face(player.global_position)
@@ -995,6 +1017,9 @@ func run_command(name: String, args: Array) -> void:
 		"黑屏":
 			ui.hide_dialog()
 			await ui.fade(true)
+			me.clear_mood()
+			for w in people:
+				people[w].look.clear_mood()
 		"亮屏":
 			await ui.fade(false)
 		"音乐":
@@ -1031,6 +1056,12 @@ func run_command(name: String, args: Array) -> void:
 		"路人":
 			for n in extras:
 				n.visible = args[0] == "来"
+		"拿":
+			_look(Cast.person_id(args[0])).take("" if args[1] == "空" else args[1])
+		"表情":
+			_look(Cast.person_id(args[0])).mood(args[1], false)
+		"烟花":
+			_fireworks(args[0])
 		"特写":
 			var who := Cast.person_id(args[0])
 			_fixed_shot = true
@@ -1038,7 +1069,7 @@ func run_command(name: String, args: Array) -> void:
 		"背影":
 			var who := Cast.person_id(args[0])
 			_fixed_shot = true
-			rig.back_shot(_body(who), _look(who).top(), _look(who).facing())
+			rig.back_shot(_body(who), _look(who).top(), _look(who).facing(), args.size() > 1 and args[1] == "仰拍")
 		"双人":
 			_fixed_shot = true
 			var a := Cast.person_id(args[0])
@@ -1054,7 +1085,25 @@ func run_command(name: String, args: Array) -> void:
 			_face_each_other(Cast.person_id(args[0]))
 
 
+# 窗外的烟花：来、最后（一朵大的）、停
+func _fireworks(what: String) -> void:
+	if what == "停":
+		if is_instance_valid(_sparks):
+			_sparks.queue_free()
+		return
+	if not is_instance_valid(_sparks):
+		_sparks = Fireworks.new()
+		_sparks.glass = PlaceBuilder.glass
+		_sparks.env = env
+		var d := _where("窗") - _where("窗前")
+		_sparks.toward = atan2(d.x, d.z)
+		place.add_child(_sparks)
+	if what == "最后":
+		_sparks.last()
+
+
 # ---------- 过场走位 ----------
+var _sparks: Node
 var _walks := {}   # 正在走的人 -> 终点
 
 
@@ -1110,7 +1159,7 @@ const GUIDE := [
 	["move", "按 W A S D 或方向键走动。", "推左边的摇杆走动。"],
 	["turn", "按住鼠标拖动，或者按 Q / E，转动镜头看看四周。", "拖动屏幕右半边，转动镜头看看四周。"],
 	["run", "按住 Shift 再走，就是跑。", "摇杆推到底，就是跑。"],
-	["talk", "走到小满或周野身边，按空格和 TA 说话。闲聊不花时间。", "走到小满或周野身边，点黄色按钮和 TA 说话。闲聊不花时间。"],
+	["talk", "走到小满或周野身边，按空格和 TA 说话。闲聊不花时间。", "走到小满或周野身边，点右下角的「说话」按钮和 TA 说话。闲聊不花时间。"],
 	["map", "按 M 打开地图，看看大家都在哪。选一个地方可以直接过去，再按 M 关掉。", "点右上角的「地图」，看看大家都在哪。点一个地方可以直接过去。"],
 	["phone", "按 P 拿出手机。按 1 2 3 切换通讯录、短信、日历，再按 P 收起。", "点右上角的「手机」，看看通讯录、短信和日历。"],
 	["time", "每天有早上、下午、晚上三个时段。选择和某人「一起度过」，这个时段就过去了；头顶闪「!」的人有新的故事。也可以按 T 直接结束时段。", "每天有早上、下午、晚上三个时段。选择和某人「一起度过」，这个时段就过去了；头顶闪「!」的人有新的故事。也可以点「时间」直接结束时段。"],
