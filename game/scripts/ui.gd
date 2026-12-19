@@ -1,4 +1,4 @@
-# 所有界面：日历、对话框、选项、时段横幅、大地图、小地图、手机、摇杆、标题卡片、提示。
+# 所有界面：左上角日期、对话框、选项、时段横幅、大地图、小地图、手机、摇杆、标题卡片、提示。
 extends CanvasLayer
 
 const Cast := preload("res://scripts/cast.gd")
@@ -6,13 +6,20 @@ const Places := preload("res://scripts/places.gd")
 
 signal advanced
 signal picked(index: int)
-signal button(name: String)   # "map" "phone" "time" "act"
+signal button(name: String)   # "map" "phone" "time" "act" "skip_guide"
 
 const BG := Color(0.078, 0.07, 0.11, 0.9)
 const LINE := Color("#6d5f8f")
 const YELLOW := Color("#ffd166")
 const BLUE := Color("#3b57a3")
 const CHAR_PER_SEC := 38.0
+# 手机屏幕里的颜色（浅色）
+const PH_BG := Color("#f1f1f4")
+const PH_TEXT := Color("#1f1d29")
+const PH_DIM := Color("#8d8b99")
+const PH_RED := Color("#e8413c")
+const PH_GREEN := Color("#9be37a")
+const PH_LINE := Color("#dedde4")
 
 var stick := Vector2.ZERO
 var mini_info := {}   # 小地图要画的：{map, people: [{who, pos}], player: Vector2}
@@ -51,6 +58,10 @@ var _overlay_key: Callable
 var _wipe: ColorRect
 var _fade: ColorRect
 var _rotate: Control
+var _bars: Array[ColorRect] = []   # 过场时上下的黑边
+var _guide: PanelContainer
+var _guide_step: Label
+var _guide_text: Label
 
 
 func _ready() -> void:
@@ -148,7 +159,7 @@ func _build_hud() -> void:
 	var top := HBoxContainer.new()
 	top.add_theme_constant_override("separation", 10)
 	cal_box.add_child(top)
-	_cal_week = _label("", 30)
+	_cal_week = _label("", 26)
 	top.add_child(_cal_week)
 	_cal_slot = _label("", 20, YELLOW)
 	_cal_slot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -224,6 +235,33 @@ func _build_hud() -> void:
 	_stick_knob.position = Vector2(53, 53)
 	_stick_base.visible = DisplayServer.is_touchscreen_available()
 
+	# 新手引导：屏幕上方的一条提示，做到了才换下一条
+	_guide = PanelContainer.new()
+	_guide.add_theme_stylebox_override("panel", _panel(Color(0.12, 0.1, 0.2, 0.94), 12, YELLOW, 2))
+	_anchor(_guide, Control.PRESET_CENTER_TOP, Vector2(-250, 112), Vector2(500, 0))
+	_guide.visible = false
+	_hud.add_child(_guide)
+	var gv := VBoxContainer.new()
+	gv.add_theme_constant_override("separation", 4)
+	_guide.add_child(gv)
+	var gh := HBoxContainer.new()
+	gv.add_child(gh)
+	_guide_step = _label("", 16, YELLOW)
+	_guide_step.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	gh.add_child(_guide_step)
+	gh.add_child(_button("跳过引导", func(): button.emit("skip_guide"), 14))
+	_guide_text = _label("", 21)
+	_guide_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_guide_text.custom_minimum_size = Vector2(470, 0)
+	gv.add_child(_guide_text)
+
+
+func guide(step: int, total: int, text: String) -> void:
+	_guide.visible = text != ""
+	_guide_step.text = "新手引导 %d / %d" % [step, total]
+	_guide_text.text = text
+	_guide.reset_size()
+
 
 var _act_at := 0
 
@@ -266,7 +304,7 @@ func release_stick() -> void:
 
 
 func update_hud(weekday: int, slot: int, where: String, left: int, unread: int) -> void:
-	_cal_week.text = Cast.WEEK[weekday]
+	_cal_week.text = "%s %s" % [Cast.date_text(left), Cast.WEEK[weekday]]
 	_cal_slot.text = Cast.SLOT_NAMES[slot]
 	_cal_where.text = where
 	_cal_left.text = "距离毕业 %d 天" % left
@@ -391,7 +429,7 @@ func _build_dialog() -> void:
 	_speaker = _label("", 21, YELLOW)
 	box.add_child(_speaker)
 	_line = _label("", 25)
-	_line.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
+	_line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_line.custom_minimum_size = Vector2(820, 0)
 	box.add_child(_line)
 
@@ -437,6 +475,9 @@ func say(speaker: String, text: String) -> void:
 
 
 func advance() -> void:
+	if _skippable:
+		_skip_wait = true
+		return
 	if _typing:
 		_typing = false
 		return
@@ -446,7 +487,7 @@ func advance() -> void:
 
 
 func is_waiting() -> bool:
-	return _dialog.visible and (_waiting or _choice_buttons.size() > 0)
+	return _skippable or _dialog.visible and (_waiting or _choice_buttons.size() > 0)
 
 
 func choose(prompt: String, texts: Array, speaker := "") -> int:
@@ -513,7 +554,7 @@ func handle_key(key: Key) -> bool:
 				if n >= 0 and n < _choice_buttons.size():
 					_pick(n)
 		return true
-	if _dialog.visible and _waiting:
+	if _skippable or (_dialog.visible and _waiting):
 		if key in [KEY_SPACE, KEY_ENTER, KEY_KP_ENTER, KEY_F]:
 			advance()
 		return true
@@ -533,6 +574,15 @@ func _build_misc() -> void:
 	_fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(_fade)
 	_root.move_child(_fade, _tap.get_index())   # 黑屏时对话框和选项还要看得见
+
+	for i in 2:
+		var bar := ColorRect.new()
+		bar.color = Color.BLACK
+		bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		bar.set_anchors_preset(Control.PRESET_BOTTOM_WIDE if i else Control.PRESET_TOP_WIDE)
+		_root.add_child(bar)
+		_root.move_child(bar, _tap.get_index())   # 在对话框后面
+		_bars.append(bar)
 
 	_wipe = ColorRect.new()
 	_wipe.color = YELLOW
@@ -630,6 +680,30 @@ func wipe(mid: Callable) -> void:
 	tw2.tween_property(_wipe, "position:x", vs.x + 60, 0.32).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
 	await tw2.finished
 	_wipe.visible = false
+
+
+# 过场：上下黑边滑进来，别的界面收起来
+func cinema(on: bool) -> void:
+	_hud.visible = not on
+	var tw := create_tween().set_parallel()
+	tw.tween_property(_bars[0], "offset_bottom", 62.0 if on else 0.0, 0.45).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	tw.tween_property(_bars[1], "offset_top", -62.0 if on else 0.0, 0.45).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+
+
+# 过场走位时等一会儿；点一下屏幕（或按空格）就不等了。返回 true 表示被点掉了
+var _skip_wait := false
+var _skippable := false
+
+
+func skippable_wait(done: Callable) -> bool:
+	_skip_wait = false
+	_skippable = true
+	_tap.visible = true
+	while not _skip_wait and not done.call():
+		await get_tree().process_frame
+	_skippable = false
+	_tap.visible = false
+	return _skip_wait
 
 
 func fade(to_black: bool, time := 0.6) -> void:
@@ -782,146 +856,492 @@ func atlas(places: Array, info_for: Callable, subtitle: String) -> String:
 	return picked_map
 
 
-# 手机：通讯录 / 短信 / 日历
+# ---------- 手机：通讯录 / 短信 / 日历 ----------
 signal _phone_done
+signal _replied(index: int)
+
+const TAB_NAMES := ["通讯录", "短信", "日历"]
+
+var _ph_state                        # 手机打开时的 game_state
+var _ph_title: Label
+var _ph_back: Button
+var _ph_close: Button
+var _ph_tabs: HBoxContainer
+var _ph_tab := 0
+var _ph_scroll: ScrollContainer
+var _ph_content: VBoxContainer
+var _ph_footer: VBoxContainer        # 聊天页底部：回复选项
+var _ph_chat := ""                   # 正在看哪个会话，空 = 会话列表
+var _ph_live := false                # 正在当场收短信（邀约），不能切走
+var _ph_last := {}                   # 聊天页最后一条，用来判断要不要写日期
+var _ph_month := 5
+var _ph_rows: Array[Button] = []     # 会话列表 / 回复选项，键盘上下选
+var _ph_sel := 0
 
 
-func phone(state, calendar: Array) -> void:
+# 自己打开手机，关掉才返回
+func phone(state) -> void:
+	_open_phone(state)
+	_phone_show(1 if state.unread_total() > 0 else 0)
+	await _phone_done
+	close_phone()
+
+
+func _open_phone(state) -> void:
+	_ph_state = state
 	var bg := ColorRect.new()
 	bg.color = Color(0.04, 0.03, 0.08, 0.75)
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	bg.gui_input.connect(func(e): if e is InputEventMouseButton and e.pressed: _phone_done.emit())
+	bg.gui_input.connect(func(e): if e is InputEventMouseButton and e.pressed and not _ph_live: _phone_done.emit())
 	var body := PanelContainer.new()
-	body.add_theme_stylebox_override("panel", _panel(Color("#1b1828"), 28, Color("#4a4166"), 6))
-	_anchor(body, Control.PRESET_CENTER, Vector2(-240, -330), Vector2(480, 660))
+	var frame := _panel(PH_BG, 34, Color("#17151f"), 9)
+	frame.set_content_margin_all(22)
+	body.add_theme_stylebox_override("panel", frame)
+	_anchor(body, Control.PRESET_CENTER, Vector2(-240, -344), Vector2(480, 688))
 	bg.add_child(body)
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 10)
+	v.add_theme_constant_override("separation", 8)
 	body.add_child(v)
 	var top := HBoxContainer.new()
+	top.custom_minimum_size = Vector2(0, 40)
 	v.add_child(top)
-	var clock := _label("距离毕业 %d 天" % state.left(), 16, Color("#a79fc4"))
-	clock.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	top.add_child(clock)
-	top.add_child(_button("收起 P", func(): _phone_done.emit(), 16))
-	var tabs := HBoxContainer.new()
-	tabs.add_theme_constant_override("separation", 6)
-	v.add_child(tabs)
-	var scroll := ScrollContainer.new()
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	v.add_child(scroll)
-	var content := VBoxContainer.new()
-	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	content.add_theme_constant_override("separation", 10)
-	scroll.add_child(content)
-
-	var names := ["通讯录", "短信", "日历"]
-	var tab_buttons: Array[Button] = []
-	var cur := [0]
-	var show := func(i: int):
-		cur[0] = i
-		for c in content.get_children():
-			c.queue_free()
-		for j in tab_buttons.size():
-			tab_buttons[j].add_theme_stylebox_override("normal", _panel(BLUE if j == i else Color("#2d2742"), 10, YELLOW if j == i else LINE, 1))
-		match i:
-			0:
-				_phone_contacts(content, state)
-			1:
-				_phone_messages(content, state)
-				tab_buttons[1].text = names[1]   # 看过了，去掉未读数
-			2:
-				_phone_calendar(content, state, calendar)
-	for i in names.size():
-		var b := _button(names[i] + ("（%d）" % state.unread if i == 1 and state.unread > 0 else ""), func(): show.call(i), 18)
+	_ph_back = _phone_button("← 返回", func(): _phone_show(1))
+	top.add_child(_ph_back)
+	_ph_title = _label("", 21, PH_TEXT)
+	_ph_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top.add_child(_ph_title)
+	_ph_close = _phone_button("收起 P", func(): _phone_done.emit())
+	top.add_child(_ph_close)
+	_ph_scroll = ScrollContainer.new()
+	_ph_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_ph_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	v.add_child(_ph_scroll)
+	_ph_content = VBoxContainer.new()
+	_ph_content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_ph_scroll.add_child(_ph_content)
+	_ph_footer = VBoxContainer.new()
+	_ph_footer.add_theme_constant_override("separation", 6)
+	v.add_child(_ph_footer)
+	_ph_tabs = HBoxContainer.new()
+	_ph_tabs.add_theme_constant_override("separation", 6)
+	v.add_child(_ph_tabs)
+	for i in TAB_NAMES.size():
+		var b := _phone_button("", func(): _phone_show(i))
+		b.custom_minimum_size = Vector2(0, 46)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		tabs.add_child(b)
-		tab_buttons.append(b)
-	show.call(1 if state.unread > 0 else 0)
-	var on_key := func(key: Key):
-		match key:
-			KEY_P, KEY_ESCAPE:
-				_phone_done.emit()
-			KEY_LEFT, KEY_A:
-				show.call((cur[0] + 2) % 3)
-			KEY_RIGHT, KEY_D, KEY_TAB:
-				show.call((cur[0] + 1) % 3)
-	_open_overlay(bg, on_key)
-	await _phone_done
+		_ph_tabs.add_child(b)
+	_ph_month = Cast.date_of(state.left())[0]
+	_open_overlay(bg, _phone_key)
+
+
+func close_phone() -> void:
+	_ph_live = false
+	_ph_rows.clear()
 	_close_overlay()
 
 
-func _card_box(parent: Control, title: String, color: Color) -> VBoxContainer:
+func _phone_button(text: String, cb: Callable, size := 17) -> Button:
+	var b := _button(text, cb, size)
+	_phone_button_style(b, Color.WHITE, PH_TEXT)
+	return b
+
+
+func _phone_button_style(b: Button, color: Color, font: Color, border := PH_LINE) -> void:
+	for st in ["normal", "hover", "pressed", "disabled"]:
+		b.add_theme_stylebox_override(st, _panel(color, 10, border, 1))
+	for c in ["font_color", "font_hover_color", "font_pressed_color"]:
+		b.add_theme_color_override(c, font)
+	b.add_theme_color_override("font_disabled_color", PH_LINE)
+
+
+func _phone_key(key: Key) -> void:
+	var n := key - KEY_1
+	match key:
+		KEY_UP, KEY_W:
+			_phone_select(_ph_sel - 1)
+		KEY_DOWN, KEY_S:
+			_phone_select(_ph_sel + 1)
+		KEY_SPACE, KEY_ENTER, KEY_KP_ENTER, KEY_F:
+			if not _ph_rows.is_empty():
+				_ph_rows[_ph_sel].pressed.emit()
+			elif _ph_live:
+				_skip_wait = true
+		_:
+			if _ph_live:
+				if n >= 0 and n < _ph_rows.size():
+					_ph_rows[n].pressed.emit()
+				return
+			if n >= 0 and n < 3:
+				_phone_show(n)
+			elif key == KEY_P or (key == KEY_ESCAPE and _ph_chat == ""):
+				_phone_done.emit()
+			elif key == KEY_ESCAPE or key == KEY_BACKSPACE:
+				_phone_show(1)
+			elif key == KEY_LEFT or key == KEY_A:
+				_phone_show((_ph_tab + 2) % 3)
+			elif key == KEY_RIGHT or key == KEY_D or key == KEY_TAB:
+				_phone_show((_ph_tab + 1) % 3)
+
+
+func _phone_select(i: int) -> void:
+	if _ph_rows.is_empty():
+		return
+	_ph_sel = posmod(i, _ph_rows.size())
+	for j in _ph_rows.size():
+		_phone_button_style(_ph_rows[j], Color("#dfe7fb") if j == _ph_sel else Color.WHITE, PH_TEXT, BLUE if j == _ph_sel else PH_LINE)
+
+
+func _phone_clear(title: String) -> void:
+	for box in [_ph_content, _ph_footer]:
+		for c in box.get_children():
+			box.remove_child(c)
+			c.queue_free()
+	_ph_rows.clear()
+	_ph_sel = 0
+	_ph_last = {}
+	_ph_title.text = title
+	_ph_scroll.scroll_vertical = 0
+	_ph_back.visible = _ph_chat != "" and not _ph_live
+	_ph_close.visible = not _ph_live
+	_ph_tabs.visible = _ph_chat == ""
+
+
+func _phone_show(tab: int) -> void:
+	_ph_tab = tab
+	_ph_chat = ""
+	_phone_clear(TAB_NAMES[tab])
+	_ph_content.add_theme_constant_override("separation", 8)
+	var unread: int = _ph_state.unread_total()
+	for i in 3:
+		var b: Button = _ph_tabs.get_child(i)
+		b.text = "%d %s%s" % [i + 1, TAB_NAMES[i], "（%d）" % unread if i == 1 and unread > 0 else ""]
+		_phone_button_style(b, BLUE if i == tab else Color.WHITE, Color.WHITE if i == tab else PH_TEXT)
+	match tab:
+		0: _phone_contacts()
+		1: _phone_chats()
+		2: _phone_calendar()
+
+
+# ---- 通讯录
+func _card_box(title: String, who: String) -> VBoxContainer:
 	var p := PanelContainer.new()
-	p.add_theme_stylebox_override("panel", _panel(Color("#2a2540"), 12, color, 2))
-	parent.add_child(p)
+	p.add_theme_stylebox_override("panel", _panel(Color.WHITE, 12, PH_LINE, 1))
+	_ph_content.add_child(p)
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 12)
+	p.add_child(h)
+	h.add_child(_avatar(who, 52))
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 2)
-	p.add_child(v)
-	v.add_child(_label(title, 21, color))
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	h.add_child(v)
+	v.add_child(_label(title, 20, PH_TEXT))
 	return v
 
 
-func _phone_contacts(content: Control, state) -> void:
+func _phone_contacts() -> void:
 	for who in Cast.PEOPLE:
-		var notes: Array = state.notes.get(who, [])
-		if state.rel[who] == 0 and notes.is_empty():
+		var notes: Array = _ph_state.notes.get(who, [])
+		if _ph_state.rel[who] == 0 and notes.is_empty():
 			continue
-		var v := _card_box(content, Cast.PEOPLE[who].full, Cast.PEOPLE[who].color)
+		var v := _card_box(Cast.PEOPLE[who].full, who)
 		if notes.is_empty():
-			v.add_child(_label("（还没写什么）", 17, Color("#8a83a3")))
+			v.add_child(_label("（还没写什么）", 17, PH_DIM))
 		for n in notes:
-			var l := _label("· " + n, 18)
-			l.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
+			var l := _label("· " + n, 17, Color("#4b4859"))
+			l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			v.add_child(l)
 	# 你自己的那一栏：一直是空的
-	var me := _card_box(content, "我", Cast.ME_COLOR)
+	var me := _card_box("我", "me")
 	for k in ["生日：", "喜欢的东西：", "想去的地方：", "备注："]:
-		me.add_child(_label(k, 18, Color("#8a83a3")))
+		me.add_child(_label(k, 17, PH_DIM))
 
 
-func _phone_messages(content: Control, state) -> void:
-	state.unread = 0
-	_phone_badge.visible = false
-	if state.messages.is_empty():
-		content.add_child(_label("没有新消息。", 18, Color("#8a83a3")))
+# 圆角头像。群和没有模型的人用一个色块加第一个字
+func _avatar(who: String, size: float) -> Control:
+	var p := Panel.new()
+	p.custom_minimum_size = Vector2(size, size)
+	p.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	p.clip_children = CanvasItem.CLIP_CHILDREN_AND_DRAW
+	p.add_theme_stylebox_override("panel", _panel(Color("#7f9ad1"), 8))
+	var path := "res://assets/avatars/%s.png" % who
+	if who == "me" or Cast.PEOPLE.has(who):
+		var t := TextureRect.new()
+		t.texture = load(path)
+		t.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		t.set_anchors_preset(Control.PRESET_FULL_RECT)
+		t.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		p.add_child(t)
+	else:
+		var l := _label(Cast.display_name(who).left(1) if who.begins_with("extra:") else "群", int(size * 0.5))
+		l.set_anchors_preset(Control.PRESET_FULL_RECT)
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		p.add_child(l)
+	return p
+
+
+# ---- 短信
+static func chat_name(chat: String) -> String:
+	var n := Cast.display_name(chat)
+	return n if n != "" else chat
+
+
+static func _when(m: Dictionary) -> String:
+	return "%s %s" % [Cast.date_text(m.day), Cast.SLOT_NAMES[m.slot]]
+
+
+# 会话列表：最近有消息的在最上面
+func _phone_chats() -> void:
+	var last := {}
+	var order := []
+	for m in _ph_state.messages:
+		last[m.chat] = m
+		order.erase(m.chat)
+		order.push_front(m.chat)
+	if order.is_empty():
+		_ph_content.add_child(_label("还没有消息。", 18, PH_DIM))
 		return
-	var last_day := -1
-	for i in range(state.messages.size() - 1, -1, -1):
-		var m: Dictionary = state.messages[i]
-		if int(m.day) != last_day:
-			last_day = int(m.day)
-			content.add_child(_label("— 距离毕业 %d 天 —" % last_day, 15, Color("#8a83a3")))
-		var mine: bool = m.who == "me"
-		var p := PanelContainer.new()
-		var color: Color = Cast.ME_COLOR if mine else (Cast.PEOPLE[m.who].color if Cast.PEOPLE.has(m.who) else LINE)
-		p.add_theme_stylebox_override("panel", _panel(color.darkened(0.55), 12, color, 1))
-		p.size_flags_horizontal = Control.SIZE_SHRINK_END if mine else Control.SIZE_SHRINK_BEGIN
+	for chat in order:
+		var m: Dictionary = last[chat]
+		var b := _phone_button("", func(): _phone_open_chat(chat))
+		b.custom_minimum_size = Vector2(0, 74)
+		_ph_content.add_child(b)
+		_ph_rows.append(b)
+		var h := HBoxContainer.new()
+		h.set_anchors_preset(Control.PRESET_FULL_RECT)
+		h.offset_left = 12
+		h.offset_right = -12
+		h.offset_top = 11
+		h.offset_bottom = -11
+		h.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		h.add_theme_constant_override("separation", 12)
+		b.add_child(h)
+		h.add_child(_avatar(chat, 52))
 		var v := VBoxContainer.new()
-		p.add_child(v)
-		if not mine:
-			v.add_child(_label(Cast.display_name(m.who), 15, color.lightened(0.3)))
-		var l := _label(m.text, 19)
-		l.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
-		l.custom_minimum_size = Vector2(min(360, 22 * m.text.length()), 0)
-		v.add_child(l)
-		content.add_child(p)
+		v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		v.add_theme_constant_override("separation", 0)
+		h.add_child(v)
+		var line := HBoxContainer.new()
+		line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		v.add_child(line)
+		var name := _label(chat_name(chat), 19, PH_TEXT)
+		name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		line.add_child(name)
+		line.add_child(_label(_when(m), 13, PH_DIM))
+		var line2 := HBoxContainer.new()
+		line2.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		v.add_child(line2)
+		var preview := _label(m.text, 15, PH_DIM)
+		preview.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		preview.clip_text = true
+		preview.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		line2.add_child(preview)
+		var n: int = _ph_state.unread.get(chat, 0)
+		if n > 0:
+			line2.add_child(_badge(str(n)))
+	_phone_select(0)
 
 
-func _phone_calendar(content: Control, state, calendar: Array) -> void:
-	for c in calendar:
-		var past: bool = c.left > state.left()
-		var today: bool = c.left == state.left()
-		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 14)
-		var d := _label("第 %d 天" % c.left, 19, YELLOW if today else (Color("#6b6585") if past else Color.WHITE))
-		d.custom_minimum_size = Vector2(110, 0)
-		row.add_child(d)
-		row.add_child(_label(Cast.WEEK[(30 - c.left) % 7], 17, Color("#a79fc4")))
-		row.add_child(_label(c.text, 19, Color("#6b6585") if past else Color.WHITE))
-		content.add_child(row)
-	content.add_child(_label("（倒数计日。第 30 天是周一。）", 15, Color("#8a83a3")))
+func _badge(text: String) -> PanelContainer:
+	var p := PanelContainer.new()
+	var st := _panel(PH_RED, 10)
+	st.content_margin_left = 7
+	st.content_margin_right = 7
+	st.content_margin_top = 0
+	st.content_margin_bottom = 0
+	p.add_theme_stylebox_override("panel", st)
+	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	p.add_child(_label(text, 13))
+	return p
+
+
+# 聊天页：旧的在上，新的在下
+func _phone_open_chat(chat: String) -> void:
+	_ph_chat = chat
+	_phone_clear(chat_name(chat))
+	_ph_content.add_theme_constant_override("separation", 12)
+	_ph_state.unread.erase(chat)
+	for m in _ph_state.messages:
+		if m.chat == chat:
+			_bubble(m)
+	_scroll_down()
+
+
+func _scroll_down() -> void:
+	# 新加的气泡要过两帧才算好高度
+	for i in 2:
+		await get_tree().process_frame
+	if is_instance_valid(_ph_scroll):
+		_ph_scroll.scroll_vertical = int(_ph_scroll.get_v_scroll_bar().max_value)
+
+
+func _bubble(m: Dictionary) -> void:
+	if _ph_last.is_empty() or _ph_last.day != m.day or _ph_last.slot != m.slot:
+		_gray_line("%s %s" % [Cast.WEEK[(30 - m.day) % 7], _when(m)])
+	_ph_last = m
+	if m.who == "":
+		_gray_line(m.text)
+		return
+	var mine: bool = m.who == "me"
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	row.alignment = BoxContainer.ALIGNMENT_END if mine else BoxContainer.ALIGNMENT_BEGIN
+	_ph_content.add_child(row)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 2)
+	if not mine and not Cast.PEOPLE.has(_ph_chat) and not _ph_chat.begins_with("extra:"):
+		v.add_child(_label(Cast.display_name(m.who), 13, PH_DIM))   # 群里要写是谁说的
+	var p := PanelContainer.new()
+	p.add_theme_stylebox_override("panel", _panel(PH_GREEN if mine else Color.WHITE, 10))
+	v.add_child(p)
+	var l := _label(m.text, 19, PH_TEXT)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART   # 标点不会单独掉到下一行开头
+	var w := l.get_theme_font("font").get_string_size(m.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 19).x
+	l.custom_minimum_size = Vector2(minf(w + 4, 270), 0)
+	p.add_child(l)
+	if mine:
+		row.add_child(v)
+		row.add_child(_avatar("me", 42))
+	else:
+		row.add_child(_avatar(m.who, 42))
+		row.add_child(v)
+
+
+func _gray_line(text: String) -> Label:
+	var l := _label(text, 13, PH_DIM)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_ph_content.add_child(l)
+	return l
+
+
+# ---- 当场收短信（邀约）：手机自己打开，一条一条弹出来，要选一个回复
+func live_chat(state, chat: String) -> void:
+	_open_phone(state)
+	_ph_live = true
+	_phone_open_chat(chat)
+
+
+func live_bubble(m: Dictionary) -> void:
+	if m.who != "me" and m.who != "":
+		var typing := _gray_line("对方正在输入……")
+		_scroll_down()
+		await _live_wait(0.5 + m.text.length() * 0.03)
+		_ph_content.remove_child(typing)
+		typing.queue_free()
+	_bubble(m)
+	_scroll_down()
+	await _live_wait(0.5)
+
+
+# 当场收短信时，点屏幕任何地方都能快一点（气泡会挡住点击，所以在这里接）
+func _input(event: InputEvent) -> void:
+	if _ph_live and event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		_skip_wait = true
+
+
+# 等几秒；按空格或点手机可以快一点
+func _live_wait(secs: float) -> void:
+	_skip_wait = false
+	var t := 0.0
+	while t < secs and not _skip_wait:
+		await get_tree().process_frame
+		t += get_process_delta_time()
+
+
+func live_replies(texts: Array) -> int:
+	for i in texts.size():
+		var b := _phone_button("%d  %s" % [i + 1, texts[i]], func(): _replied.emit(i), 19)
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		b.custom_minimum_size = Vector2(0, 48)
+		b.mouse_entered.connect(func(): _phone_select(i))
+		_ph_footer.add_child(b)
+		_ph_rows.append(b)
+	_phone_select(0)
+	_scroll_down()
+	var i: int = await _replied
+	for c in _ph_footer.get_children():
+		_ph_footer.remove_child(c)
+		c.queue_free()
+	_ph_rows.clear()
+	return i
+
+
+# 自动试玩用：随便按一下
+func auto_press() -> void:
+	if _ph_live and not _ph_rows.is_empty():
+		_ph_rows[randi() % _ph_rows.size()].pressed.emit()
+	elif _overlay:
+		handle_key(KEY_ENTER)
+
+
+func live_end() -> void:
+	await live_replies(["收起手机"])
+	close_phone()
+
+
+# ---- 日历
+func _phone_calendar() -> void:
+	var today: Array = Cast.date_of(_ph_state.left())
+	var head := HBoxContainer.new()
+	_ph_content.add_child(head)
+	var flip := func(): _ph_month = 11 - _ph_month; _phone_show(2)   # 只有 5 月和 6 月
+	var prev := _phone_button("←", flip, 22)
+	prev.disabled = _ph_month == 5
+	head.add_child(prev)
+	var title := _label("%d 月" % _ph_month, 26, PH_TEXT)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	head.add_child(title)
+	var next := _phone_button("→", flip, 22)
+	next.disabled = _ph_month == 6
+	head.add_child(next)
+	var grid := GridContainer.new()
+	grid.columns = 7
+	grid.add_theme_constant_override("h_separation", 0)
+	grid.add_theme_constant_override("v_separation", 2)
+	_ph_content.add_child(grid)
+	for i in 7:
+		var w := _label("一二三四五六日"[i], 15, PH_RED if i >= 5 else PH_DIM)
+		w.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		w.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		grid.add_child(w)
+	# 5 月 4 日是周一
+	var before: int = 0 if _ph_month == Cast.FIRST_MONTH else Cast.MONTH_DAYS[Cast.FIRST_MONTH]
+	for i in posmod(before + 1 - Cast.FIRST_DATE, 7):
+		grid.add_child(Control.new())
+	for d in range(1, Cast.MONTH_DAYS[_ph_month] + 1):
+		var key := [_ph_month, d]
+		var past: bool = _ph_month < today[0] or (_ph_month == today[0] and d < today[1])
+		grid.add_child(_calendar_cell(d, key == today, past, Cast.SCHOOL_DAYS.get(key, ""), Cast.FESTIVALS.get(key, "")))
+	var foot := _label("今天 %s，距离毕业 %d 天" % [Cast.date_text(_ph_state.left()), _ph_state.left()], 16, PH_DIM)
+	foot.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_ph_content.add_child(foot)
+
+
+func _calendar_cell(d: int, today: bool, past: bool, school: String, festival: String) -> Control:
+	var v := VBoxContainer.new()
+	v.custom_minimum_size = Vector2(0, 70)
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	v.add_theme_constant_override("separation", 0)
+	var circle := PanelContainer.new()
+	var st := _panel(PH_RED if today else Color.TRANSPARENT, 19)
+	st.set_content_margin_all(0)
+	circle.add_theme_stylebox_override("panel", st)
+	circle.custom_minimum_size = Vector2(38, 38)
+	circle.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	v.add_child(circle)
+	var n := _label(str(d), 20, Color.WHITE if today else (Color("#bdbbc7") if past else PH_TEXT))
+	n.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	n.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	circle.add_child(n)
+	var text := school if school != "" else festival
+	var l := _label(text, 14, Color("#bdbbc7") if past else (BLUE if school != "" else Color("#3f9a6c")))
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(l)
+	return v
 
 
 # 全屏卡片（标题、结尾）。buttons: [[文字, 值]]，返回被点的值
@@ -945,7 +1365,7 @@ func card(title: String, lines: Array, buttons: Array):
 	for t in lines:
 		var l := _label(t, 21, Color("#cfc8e6"))
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		l.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		l.custom_minimum_size = Vector2(700, 0)
 		v.add_child(l)
 	var first: Button = null

@@ -3,8 +3,8 @@ extends RefCounted
 
 const Cast := preload("res://scripts/cast.gd")
 
-const HEADER_KEYS := ["类型", "人物", "地点", "时段", "天数", "星期", "需要", "没有", "之后", "关系", "物件"]
-const TYPES := ["固定", "同行", "偶发", "闲聊", "日常", "短信"]
+const HEADER_KEYS := ["类型", "人物", "地点", "时段", "天数", "星期", "需要", "没有", "之后", "关系", "物件", "群", "提醒"]
+const TYPES := ["固定", "同行", "偶发", "闲聊", "日常", "短信", "邀约"]
 
 var events: Array = []         # 按文件里的顺序
 var by_id: Dictionary = {}
@@ -127,7 +127,7 @@ func _new_event(id: String, line: int) -> Dictionary:
 	return {
 		"id": id, "type": "同行", "cast": [], "map": "", "slots": [0, 1, 2],
 		"from": 30, "to": 1, "weekdays": [], "need": [], "lack": [], "after": [],
-		"rel": {}, "obj": "", "body": [], "file": _file, "line": line,
+		"rel": {}, "obj": "", "group": "", "remind": "", "body": [], "file": _file, "line": line,
 	}
 
 
@@ -183,6 +183,10 @@ func _header(ev: Dictionary, key: String, value: String, n: int) -> void:
 				ev.rel[who] = int(words[i + 1])
 		"物件":
 			ev.obj = value
+		"群":
+			ev.group = value
+		"提醒":
+			ev.remind = value
 
 
 func _finish(ev: Dictionary, items: Array) -> void:
@@ -320,6 +324,11 @@ func _fx(inner: String, n: int) -> Dictionary:
 				_err(n, "写成 [标记 名字]")
 				return {}
 			return {"op": "flag" if w[0] == "标记" else "unflag", "name": w[1]}
+		"赴约":
+			if w.size() != 2:
+				_err(n, "写成 [赴约 事件名]")
+				return {}
+			return {"op": "date", "name": w[1]}
 		"备注":
 			if w.size() < 3:
 				_err(n, "写成 [备注 小满 内容]")

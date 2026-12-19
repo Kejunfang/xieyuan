@@ -6,7 +6,7 @@ const Cast := preload("res://scripts/cast.gd")
 
 const PLAYABLE_DAYS := 7      # 第一阶段只做倒数第 30 天到第 24 天
 const RANDOM_CHANCE := 0.3    # 每个时段开始时撞上偶发事件的概率
-const ONCE_TYPES := ["固定", "同行", "偶发", "短信"]  # 发生过就不再发生；闲聊、日常同行可以重复
+const ONCE_TYPES := ["固定", "同行", "偶发", "短信", "邀约"]  # 发生过就不再发生；闲聊、日常同行可以重复
 
 var story   # story_parser.gd
 var state   # game_state.gd
@@ -103,6 +103,14 @@ func messages_due() -> Array:
 	return _of_type("短信").filter(func(e): return available(e))
 
 
+# 现在该赴的约（没有就是 null）
+func date_due():
+	for id in state.dates:
+		if available(story.by_id[id]):
+			return story.by_id[id]
+	return null
+
+
 # 查看物件触发的事件（不是偶发的那种）
 func object_event(obj: String, map: String):
 	for e in story.events:
@@ -194,7 +202,8 @@ func run(ev: Dictionary, presenter) -> void:
 			state.done.append(ev.id)
 	else:
 		state.seen[ev.id] = int(state.seen.get(ev.id, 0)) + 1
-	if ev.type in ["同行", "日常"]:
+	state.dates.erase(ev.id)
+	if ev.type in ["同行", "日常", "邀约"]:
 		for who in ev.cast:
 			state.rel[who] += 1
 
@@ -239,22 +248,33 @@ func apply_fx(fx: Array, ev: Dictionary, presenter) -> void:
 				state.add_flag(e.name)
 			"unflag":
 				state.flags.erase(e.name)
+			"date":
+				state.dates.append(e.name)
 			"note":
 				if state.add_note(e.who, e.text):
 					presenter.toast("手机备注更新了：" + Cast.short_name(e.who))
 
 
-# 短信不播成对话，直接进手机。台词里"我"说的话也记下来（是你的回复）。
-# 短信里只能写台词和效果，不能有选项、条件、指令（检查剧本时会报错）。
-func receive_messages(ev: Dictionary, presenter) -> int:
-	var count := 0
+# 短信：台词进手机，"我"说的话是你的回复，旁白是系统提示（"撤回了一条消息"）。
+# 有选项的短信是邀约（is_invite），要当场回复；没有选项的直接收下。
+static func is_invite(ev: Dictionary) -> bool:
+	return ev.body.any(func(n): return n.k == "choose")
+
+
+static func chat_of(ev: Dictionary) -> String:
+	return ev.group if ev.group != "" else ev.cast[0]
+
+
+func receive_messages(ev: Dictionary, presenter) -> void:
 	for node in ev.body:
 		if node.k == "line":
-			state.messages.append({"who": node.who, "text": node.text, "day": state.left()})
+			add_message(chat_of(ev), node.who, node.text)
 			if node.who != "me":
-				count += 1
+				state.unread[chat_of(ev)] = state.unread.get(chat_of(ev), 0) + 1
 		elif node.k == "fx":
 			apply_fx(node.fx, ev, presenter)
 	state.done.append(ev.id)
-	state.unread += count
-	return count
+
+
+func add_message(chat: String, who: String, text: String) -> void:
+	state.messages.append({"chat": chat, "who": who, "text": text, "day": state.left(), "slot": state.slot})

@@ -2,7 +2,7 @@
 extends RefCounted
 
 static var save_path := "user://save.json"   # 自动试玩时换成别的文件，不碰真存档
-const VERSION := 1  # 改了存档结构就加一，旧存档不会读错
+const VERSION := 2  # 改了存档结构就加一，旧存档不会读错
 
 var day := 0          # 0 = 倒数第 30 天
 var slot := 0         # 0 早上 1 下午 2 晚上
@@ -13,8 +13,9 @@ var flags: Array = []
 var done: Array = []   # 发生过的事件
 var seen := {}         # 闲聊、日常同行看过几次
 var notes := {}        # 手机通讯录备注 {who: [文字]}
-var messages: Array = []  # 短信 [{who, text, day}]
-var unread := 0
+var messages: Array = []  # 短信 [{chat, who, text, day, slot}]。chat：哪个会话（人的 id，或群名）；who 空 = 系统提示（撤回了一条消息）
+var unread := {}       # {会话: 未读几条}
+var dates: Array = []  # 答应了、还没赴的约（邀约事件的名字）
 var pending := ""      # 偶发事件触发了还没播完，读档后接着播
 
 
@@ -35,6 +36,13 @@ func add_flag(f: String) -> void:
 		flags.append(f)
 
 
+func unread_total() -> int:
+	var n := 0
+	for k in unread:
+		n += unread[k]
+	return n
+
+
 func add_note(who: String, text: String) -> bool:
 	var list: Array = notes.get(who, [])
 	if text in list:
@@ -48,7 +56,7 @@ func to_dict() -> Dictionary:
 	return {
 		"v": VERSION, "day": day, "slot": slot, "loc": loc, "rel": rel, "love": love,
 		"flags": flags, "done": done, "seen": seen, "notes": notes,
-		"messages": messages, "unread": unread, "pending": pending,
+		"messages": messages, "unread": unread, "dates": dates, "pending": pending,
 	}
 
 
@@ -68,8 +76,11 @@ func from_dict(d: Dictionary) -> bool:
 	for k in d.seen:
 		seen[k] = int(d.seen[k])
 	notes = d.notes
-	messages = d.messages.map(func(m): return {"who": m.who, "text": m.text, "day": int(m.day)})
-	unread = int(d.unread)
+	messages = d.messages.map(func(m): return {"chat": m.chat, "who": m.who, "text": m.text, "day": int(m.day), "slot": int(m.slot)})
+	unread = {}
+	for k in d.unread:
+		unread[k] = int(d.unread[k])
+	dates = d.dates
 	pending = d.pending
 	return true
 

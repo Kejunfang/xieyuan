@@ -16,6 +16,7 @@ static var glass: ShaderMaterial   # 所有窗户玻璃共用，按时段换颜�
 # 返回 Node3D，meta 里有：
 #   interactables: [{id, label, to, rect: Rect2(x,z), top}]
 #   lamps: [Vector3]  晚上亮灯的位置
+#   sea: 天台上远处的海（main.gd 决定哪天看得见）
 static func build(map: String, font: Font) -> Node3D:
 	var data: Dictionary = Places.PLACES[map]
 	var root := Node3D.new()
@@ -51,9 +52,15 @@ static func build(map: String, font: Font) -> Node3D:
 			var sm := PlaneMesh.new()
 			sm.size = Vector2(900, 400)
 			sea.mesh = sm
-			sea.position = Vector3(size.x / 2, gy + 0.2, size.y + 240)
-			sea.material_override = Toon.solid(Color("#4f86b8"), false, 0.25)
+			# 从地面尽头开始，一直到天边：看过去就是一条细细的蓝线。不受夕阳和雾影响，不然会变成橙色
+			sea.position = Vector3(size.x / 2, gy, size.y / 2 + 400)
+			var sea_mat := StandardMaterial3D.new()
+			sea_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			sea_mat.disable_fog = true
+			sea_mat.albedo_color = Color("#6f9fce")
+			sea.material_override = sea_mat
 			root.add_child(sea)
+			root.set_meta("sea", sea)
 		# 看不见的边界（只挡人）
 		_shape(props, Vector3(size.x, 4, 0.2), Vector3(size.x / 2, 2, -0.1))
 		_shape(props, Vector3(size.x, 4, 0.2), Vector3(size.x / 2, 2, size.y + 0.1))
@@ -103,8 +110,9 @@ static func build(map: String, font: Font) -> Node3D:
 				var xf := Transform3D(Basis(Vector3.UP, r), Vector3(x, y + bs.y / 2, z))
 				b.box_x(bs, xf, p.c, true, p.get("glow", 0.0))
 				if p.get("stripes", false):
+					# 白条要比底板高出一截，顶面一样高会互相抢着显示、一闪一闪
 					for i in 7:
-						b.box(Vector3(bs.x * 0.9, 0.03, 0.4), Vector3(x, 0.01, z - bs.z / 2 + 0.4 + i * 0.75), Color("#e8e4da"), false)
+						b.box(Vector3(bs.x * 0.9, 0.03, 0.4), Vector3(x, 0.03, z - bs.z / 2 + 0.4 + i * 0.75), Color("#e8e4da"), false)
 				top = y + bs.y
 				if solid and y < 1.2:
 					_shape(props, Vector3(fp.size.x, y + bs.y, fp.size.y), Vector3(fp.get_center().x, (y + bs.y) / 2, fp.get_center().y))
@@ -134,7 +142,7 @@ static func build(map: String, font: Font) -> Node3D:
 				_desk(b, props, x, z, r, p.get("chair", true))
 			"shelf":
 				top = p.h
-				_shelf(b, props, p, rng)
+				_shelf(b, walls, p, rng)   # 书架比人高：镜头不能穿过去
 			"table":
 				var h: float = p.get("h", 0.75)
 				top = h

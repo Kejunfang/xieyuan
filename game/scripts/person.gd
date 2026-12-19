@@ -9,6 +9,8 @@ const Toon := preload("res://scripts/toon.gd")
 const FACES := ["normal", "blink", "smile", "surprised", "doubt", "nervous", "silent", "angry", "shy", "sigh", "bright", "talk"]
 const MOOD_FACE := {"笑": "smile", "惊": "surprised", "疑": "doubt", "汗": "nervous", "沉默": "silent",
 	"怒": "angry", "羞": "shy", "叹": "sigh", "亮": "bright"}
+# 剧本里 > 动作 某人 xxx 能用的动作 → 模型里的动画名
+const POSES := {"坐": "sit", "递": "give", "招手": "wave", "靠": "lean", "写": "write", "低头": "down"}
 # 动画本身的移动速度（米/秒），让脚步和实际移动对上
 const WALK_SPEED := 1.45
 const RUN_SPEED := 3.7
@@ -17,6 +19,7 @@ var who := ""
 var velocity_hint := Vector3.ZERO   # 外面每帧告诉它在往哪走
 var talking := false                # 正在说话：嘴动、手比划
 var sitting := false
+var pose := ""                      # 过场里摆的动作（动画名），空 = 没有
 var height := 1.7
 var turn_speed := 12.0
 
@@ -33,6 +36,8 @@ var _name_label: Label3D
 var _mark: Label3D
 var _bubble: Label3D
 var _bubble_time := 0.0
+var _turn: Tween
+var _turn_goal := 0.0
 var _font: Font
 
 
@@ -45,7 +50,7 @@ func setup(id: String, font: Font, model := "") -> void:
 	add_child(_model)
 	_face_mat = Toon.apply_character(_model)
 	_anim = _model.find_child("AnimationPlayer", true, false)
-	for n in ["idle", "walk", "run", "talk", "sit"]:
+	for n in ["idle", "walk", "run", "talk"] + POSES.values():
 		if _anim and _anim.has_animation(n):
 			_anim.get_animation(n).loop_mode = Animation.LOOP_LINEAR
 	height = _top_of(_model)
@@ -58,7 +63,7 @@ func setup(id: String, font: Font, model := "") -> void:
 	_name_label.visible = false
 	_mark = _label("!", height + 0.42, 72, Color("#ffd166"))
 	_mark.visible = false
-	_bubble = _label("", height + 0.32, 48, Color("#2a2238"))
+	_bubble = _label("", height + 0.2, 48, Color("#2a2238"))
 	_bubble.outline_modulate = Color.WHITE
 	_bubble.outline_size = 18
 	_bubble.visible = false
@@ -118,11 +123,36 @@ func bubble(text: String) -> void:
 	_bubble_time = 2.4
 
 
+# 头顶现在离地多高：坐下来会矮一截
+func top() -> float:
+	return height - (height * 0.53 - 0.55) if sitting or pose == "sit" else height
+
+
+# 朝哪个方向。正在转身的话，算转完以后的方向（镜头要按转完的来摆）
+func facing() -> float:
+	return _turn_goal if _turn and _turn.is_running() else rotation.y
+
+
 func face(target: Vector3) -> void:
+	if _turn:
+		_turn.kill()
 	var d := target - global_position
 	d.y = 0
 	if d.length() > 0.05:
 		rotation.y = atan2(d.x, d.z)
+
+
+# 慢慢转过去（过场用）
+func turn_to(target: Vector3) -> void:
+	var d := target - global_position
+	d.y = 0
+	if d.length() < 0.05:
+		return
+	if _turn:
+		_turn.kill()
+	_turn_goal = rotation.y + angle_difference(rotation.y, atan2(d.x, d.z))
+	_turn = create_tween()
+	_turn.tween_property(self, "rotation:y", _turn_goal, 0.35).set_trans(Tween.TRANS_SINE)
 
 
 func _play(name: String, blend := 0.2) -> void:
@@ -143,6 +173,7 @@ func _process(delta: float) -> void:
 		_mark.modulate.a = 0.45 + 0.55 * (sin(t * 5.5) + 1) / 2
 		_mark.position.y = height + 0.42 + sin(t * 3) * 0.04
 	if _bubble.visible:
+		_bubble.position.y = top() + 0.2
 		_bubble_time -= delta
 		if _bubble_time <= 0:
 			_bubble.visible = false
@@ -160,6 +191,8 @@ func _process(delta: float) -> void:
 	elif sp > 0.15:
 		_play("walk", 0.2)
 		speed_scale = sp / WALK_SPEED
+	elif pose != "":
+		_play(pose, 0.35)
 	elif talking:
 		_play("talk", 0.3)
 	else:

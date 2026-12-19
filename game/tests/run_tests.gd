@@ -7,6 +7,7 @@ const GameState := preload("res://scripts/game_state.gd")
 const World := preload("res://scripts/world.gd")
 const Cast := preload("res://scripts/cast.gd")
 const Places := preload("res://scripts/places.gd")
+const Person := preload("res://scripts/person.gd")
 const PlaceBuilder := preload("res://scripts/place_builder.gd")
 
 var failures := 0
@@ -53,7 +54,10 @@ func _run() -> void:
 	print("7. 地图：出生点、人站的位置不在墙里、家具里")
 	await _check_places()
 
-	print("8. 角色模型")
+	print("8. 过场：人名、位置、动作写对了没有，走的路上有没有东西挡着")
+	await _check_staging(story)
+
+	print("9. 角色模型")
 	_check_models()
 
 	if failures == 0:
@@ -118,14 +122,137 @@ func _check_refs(story) -> void:
 		if ev.type == "短信":
 			_ok(ev.cast.size() == 1, "%s 是短信，人物 写发信的那一个人" % ev.id)
 			for n in ev.body:
-				_ok(n.k in ["line", "fx"], "%s:%d %s 是短信，只能写台词和效果，不能有选项、条件、指令" % [ev.file, n.get("line", ev.line), ev.id])
+				_ok(n.k in ["line", "fx", "choose"], "%s:%d %s 是短信，不能有条件和指令" % [ev.file, n.get("line", ev.line), ev.id])
+			if World.is_invite(ev):
+				_check_invite(story, ev)
+		if ev.type == "邀约":
+			_ok(ev.map != "", "%s 是邀约，要写 地点：" % ev.id)
+			_ok(story.events.any(func(m): return m.type == "短信" and ev.id in _date_targets(m)), "%s 是邀约，但没有短信用 [赴约 %s]" % [ev.id, ev.id])
 	for c in out.conds:
 		if c.kind == "flag":
 			_ok(out.flags.has(c.name), "条件里的标记 %s 没有任何地方会设置" % c.name)
 		else:
 			_ok(story.by_id.has(c.name), "条件里的事件 %s 不存在" % c.name)
-	for c in out.cmds:
-		_ok(c.name in ["镜头", "等待", "音乐", "黑屏", "亮屏"], "第 %d 行：不认识的指令 %s" % [c.line, c.name])
+
+
+func _date_targets(m: Dictionary) -> Array:
+	var out := []
+	for n in m.body:
+		if n.k == "choose":
+			for o in n.options:
+				for e in o.fx:
+					if e.op == "date":
+						out.append(e.name)
+	return out
+
+
+# 约人的短信：能答应也能拒绝；约的事件存在、时间对得上；约在以后的要写 提醒
+func _check_invite(story, m: Dictionary) -> void:
+	var targets := _date_targets(m)
+	var options := 0
+	for n in m.body:
+		if n.k == "choose":
+			options += n.options.size()
+	_ok(not targets.is_empty(), "%s 有选项，但没有一项写 [赴约 事件名]" % m.id)
+	_ok(options > targets.size(), "%s 没有拒绝的选项" % m.id)
+	for id in targets:
+		if not story.by_id.has(id):
+			_ok(false, "%s 的 [赴约 %s]：没有这个事件" % [m.id, id])
+			continue
+		var ev: Dictionary = story.by_id[id]
+		_ok(ev.type == "邀约", "%s 是用短信约的，类型要写 邀约" % id)
+		var sent: int = (30 - m.to) * 3 + m.slots.max()       # 最晚什么时候收到
+		var first: int = (30 - ev.from) * 3 + ev.slots.min()  # 事件最早、最晚什么时候
+		var last: int = (30 - ev.to) * 3 + ev.slots.max()
+		_ok(last >= sent, "%s 收到短信的时候，%s 已经过了" % [m.id, id])
+		if first > sent:
+			_ok(ev.remind != "", "%s 约在以后，要写 提醒：" % id)
+
+
+# 每个过场指令需要几个参数（第一个总是人，路人/音乐/等待 除外）
+const CMDS := {"镜头": 1, "等待": 0, "音乐": 0, "黑屏": 0, "亮屏": 0, "路人": 1, "全景": 0,
+	"站": 2, "走": 2, "跑": 2, "看": 2, "动作": 2, "特写": 1, "背影": 1, "双人": 2, "过肩": 1}
+
+
+# 照着剧本走一遍：选项的每一支都从同样的站位开始走
+func _check_staging(story) -> void:
+	var font: Font = load("res://assets/fonts/NotoSansSC-Game.otf")
+	for ev in story.events:
+		var out := {"flags": {}, "conds": [], "cmds": []}
+		_collect(ev.body, out)
+		if out.cmds.is_empty():
+			continue
+		var node := PlaceBuilder.build(ev.map if ev.map != "" else "bedroom", font)
+		root.add_child(node)
+		await physics_frame
+		await physics_frame
+		_walk_through(ev, out.cmds, node)
+		node.queue_free()
+		await process_frame
+
+
+func _walk_through(ev: Dictionary, cmds: Array, node: Node3D) -> void:
+	var marks: Dictionary = Places.PLACES[ev.map].get("marks", {}) if ev.map != "" else {}
+	var at := {}   # 谁在哪
+	var seat := {}   # 谁坐着：坐在哪
+	var who_ok := func(name: String) -> bool:
+		var id := Cast.person_id(name)
+		return id == "me" or id in ev.cast
+	for c in cmds:
+		var where := "%s:%d" % [ev.file, c.line]
+		if not CMDS.has(c.name):
+			_ok(false, "%s 不认识的指令 %s" % [where, c.name])
+			continue
+		if c.args.size() < CMDS[c.name]:
+			_ok(false, "%s > %s 后面写少了" % [where, c.name])
+			continue
+		if c.name in ["等待", "音乐", "黑屏", "亮屏", "全景", "镜头"]:
+			continue
+		if c.name == "路人":
+			_ok(c.args[0] in ["来", "走"], "%s 写成 > 路人 来 或 > 路人 走" % where)
+			continue
+		_ok(who_ok.call(c.args[0]), "%s %s 不在这个事件的 人物 里" % [where, c.args[0]])
+		if c.name == "双人":
+			_ok(who_ok.call(c.args[1]), "%s %s 不在这个事件的 人物 里" % [where, c.args[1]])
+		if c.name == "动作":
+			_ok(c.args[1] == "停" or Person.POSES.has(c.args[1]), "%s 不认识的动作 %s（可用：%s 停）" % [where, c.args[1], " ".join(Person.POSES.keys())])
+		if c.name == "动作":
+			_ok(c.args[1] in ["坐", "停"] or not seat.has(c.args[0]), "%s %s 还坐着，做这个动作会直接站起来。先写 > 动作 %s 停" % [where, c.args[0], c.args[0]])
+			if c.args[1] == "坐":
+				seat[c.args[0]] = at.get(c.args[0])
+			else:
+				seat.erase(c.args[0])
+		if c.name in ["站", "走", "跑", "看"]:
+			for i in range(1, c.args.size()):
+				var place: String = c.args[i]
+				if c.name in ["走", "跑"] and place == "不等" and i == c.args.size() - 1:
+					continue
+				if not marks.has(place):
+					_ok((c.name == "看" or (c.name == "站" and i == 2)) and who_ok.call(place), "%s 这张地图里没有位置 %s" % [where, place])
+					continue
+				if c.name == "站" and i == 1:
+					seat.erase(c.args[0])
+					at[c.args[0]] = marks[place]
+				elif c.name in ["走", "跑"]:
+					_ok(at.has(c.args[0]), "%s 走之前要先用 > 站 说明 %s 在哪" % [where, c.args[0]])
+					if at.has(c.args[0]):
+						_ok(_clear_path(node, at[c.args[0]], marks[place]), "%s %s 走到 %s 的路上有东西挡着" % [where, c.args[0], place])
+					at[c.args[0]] = marks[place]
+
+
+func _clear_path(node: Node3D, a: Vector3, b: Vector3) -> bool:
+	var shape := CapsuleShape3D.new()
+	shape.radius = 0.24   # 比站着时窄一点：过道里走，蹭到桌边没关系
+	shape.height = 1.4
+	var q := PhysicsShapeQueryParameters3D.new()
+	q.shape = shape
+	q.collision_mask = 1 | 4
+	var steps := int(a.distance_to(b) / 0.15) + 1
+	for i in range(1, steps + 1):
+		q.transform = Transform3D(Basis(), a.lerp(b, float(i) / steps) + Vector3(0, 0.95, 0))
+		if not node.get_world_3d().direct_space_state.intersect_shape(q, 1).is_empty():
+			return false
+	return true
 
 
 # 不显示画面的 presenter：随机选
@@ -160,10 +287,18 @@ func _bots(story, runs: int) -> void:
 				if not pool.is_empty():
 					await world.run(pool[world.rng.randi_range(0, pool.size() - 1)], bot)
 			for ev in world.messages_due():
-				world.receive_messages(ev, bot)
+				if World.is_invite(ev):
+					await world.run(ev, bot)
+				else:
+					world.receive_messages(ev, bot)
+			# 答应了的约：到时间直接去，这个时段就用掉了
+			var date = world.date_due()
+			if date:
+				events_seen[date.id] = true
+				await world.run(date, bot)
 			# 随便逛几下：去个地方，和在场的某人聊天，有时一起度过
 			var spent := false
-			for step in 4:
+			for step in (0 if date else 4):
 				var places: Array = world.open_places()
 				state.loc = places[world.rng.randi_range(0, places.size() - 1)]
 				var here: Array = world.placement().get(state.loc, [])
@@ -190,6 +325,7 @@ func _bots(story, runs: int) -> void:
 				state.slot = 0
 				state.day += 1
 		_ok(guard < 1000, "第 %d 遍卡住了" % r)
+		_ok(state.dates.is_empty(), "第 %d 遍：答应了却没赴的约 %s" % [r, state.dates])
 		if world.is_last_day_over():
 			finished += 1
 		max_love_me = maxi(max_love_me, state.love.me)
@@ -202,9 +338,9 @@ func _bots(story, runs: int) -> void:
 	_ok(finished == runs, "只有 %d/%d 遍走到了第一周结束" % [finished, runs])
 	var never := []
 	for ev in story.events:
-		if ev.type == "同行" and not events_seen.has(ev.id):
+		if ev.type in ["同行", "邀约"] and not events_seen.has(ev.id):
 			never.append(ev.id)
-	print("  走完 %d 遍；小满对你 最高 %d；从没被机器人碰到的同行事件：%s" % [finished, max_love_me, ", ".join(never) if never else "无"])
+	print("  走完 %d 遍；小满对你 最高 %d；从没被机器人碰到的同行、邀约事件：%s" % [finished, max_love_me, ", ".join(never) if never else "无"])
 
 
 func _check_font(story) -> void:
@@ -309,7 +445,7 @@ func _check_models() -> void:
 		var ap: AnimationPlayer = n.find_child("AnimationPlayer", true, false)
 		_ok(ap != null, "%s 没有动画" % id)
 		if ap:
-			for a in ["idle", "walk", "run", "talk", "sit"]:
+			for a in ["idle", "walk", "run", "talk"] + Person.POSES.values():
 				_ok(ap.has_animation(a), "%s 缺动画 %s" % [id, a])
 		var face := false
 		for mi in n.find_children("*", "MeshInstance3D", true, false):

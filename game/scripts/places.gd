@@ -20,6 +20,8 @@
 # 通用：id（能查看的物件，剧本 物件：xxx 用）label（按钮上的名字）solid（false = 能穿过）
 #       text（贴在上面的字）lamp（晚上这里亮灯）
 # spots：某人在这张图里站哪。from：从某张图过来时站哪（没写用 spawn）。
+# marks：过场走位用的位置名（剧本 > 站 / > 走 / > 看 用）。Vector3 的 y 是脚离地多高（讲台上、看台上）。
+# wide_south：全景只从南边拍（北边是店面，镜头会卡在遮阳棚里）。
 # extras：背景里的路人同学 {m: student_m/student_f, x, z, r, sit}，只在上学日白天出现。
 extends RefCounted
 
@@ -113,6 +115,13 @@ static var PLACES := {
 		"wall": Color("#ddd3c0"), "ceiling": Color("#f2efe8"),
 		"spawn": Vector2(9.0, 7.6), "from": {"corridor": Vector2(9.0, 7.6)},
 		"spots": {"xiaoman": Vector2(4.4, 1.7), "zhouye": Vector2(8.7, 6.4)},
+		"marks": {
+			"黑板": Vector3(6.3, 0, 0), "黑板前": Vector3(6.3, 0.16, 0.5), "讲台边": Vector3(6.4, 0, 1.9), "讲台前": Vector3(5.0, 0, 1.9),
+			"中间过道": Vector3(5.0, 0, 5.0), "过道前": Vector3(2.6, 0, 2.2), "过道后": Vector3(2.6, 0, 6.9),
+			"右过道前": Vector3(7.4, 0, 2.2), "黑板右": Vector3(7.1, 0.16, 0.5), "前门": Vector3(9.2, 0, 1.6), "后门": Vector3(9.0, 0, 7.6),
+			"名单桌": Vector3(6.7, 0, 4.75), "名单桌对面": Vector3(6.7, 0, 3.45),
+			"我的座位": Vector3(1.9, 0, 7.35), "前桌": Vector3(1.9, 0, 6.05), "周野座位": Vector3(8.1, 0, 6.05),
+		},
 		"lights": [Vector2(3, 3), Vector2(7, 3), Vector2(3, 6.2), Vector2(7, 6.2)],
 		"props": _flat([
 			{"k": "box", "box": Vector3(4.2, 1.25, 0.06), "x": 5.0, "z": 0.04, "y": 0.85, "c": Color("#2f5d47"), "id": "blackboard", "label": "黑板", "solid": false},
@@ -145,6 +154,11 @@ static var PLACES := {
 		"from": {"classroom": Vector2(4, 1.1), "library": Vector2(11, 1.1), "cafeteria": Vector2(18, 1.1),
 			"rooftop": Vector2(26, 1.1), "playground": Vector2(28.8, 2.3)},
 		"spots": {"suwan": Vector2(7.6, 2.8)},
+		"marks": {
+			"走廊西": Vector3(1.4, 0, 2.0), "画架": Vector3(3.0, 0, 3.8), "画架前": Vector3(3.1, 0, 2.9), "画架旁": Vector3(2.0, 0, 3.6),
+			"走廊中": Vector3(11.5, 0, 2.4), "走廊中东": Vector3(12.8, 0, 1.6), "公告栏旁": Vector3(6.4, 0, 2.4), "公告栏东": Vector3(7.8, 0, 2.2), "画架边": Vector3(4.4, 0, 1.7), "走廊东": Vector3(24.6, 0, 2.6),
+			"楼梯口": Vector3(26.0, 0, 1.0), "门边左": Vector3(27.4, 0, 1.7), "门边右": Vector3(27.2, 0, 3.0), "操场门": Vector3(29.4, 0, 2.3),
+		},
 		"lights": [Vector2(5, 2.3), Vector2(15, 2.3), Vector2(25, 2.3)],
 		"props": [
 			{"k": "door", "wall": "n", "at": 4.0, "to": "classroom", "label": "教室"},
@@ -159,6 +173,9 @@ static var PLACES := {
 			{"k": "window", "wall": "s", "at": 16.5, "w": 2.4, "h": 1.4, "y": 1.0},
 			{"k": "window", "wall": "s", "at": 21.0, "w": 2.4, "h": 1.4, "y": 1.0},
 			{"k": "window", "wall": "s", "at": 25.5, "w": 2.4, "h": 1.4, "y": 1.0},
+			{"k": "box", "box": Vector3(0.95, 0.7, 0.04), "x": 3.0, "z": 3.8, "y": 0.85, "c": Color("#f6f2e8")},
+			{"k": "box", "box": Vector3(0.05, 1.7, 0.05), "x": 2.6, "z": 3.86, "c": Color("#8a6444"), "solid": false},
+			{"k": "box", "box": Vector3(0.05, 1.7, 0.05), "x": 3.4, "z": 3.86, "c": Color("#8a6444"), "solid": false},
 			{"k": "box", "box": Vector3(4.0, 1.8, 0.4), "x": 14.5, "z": 0.22, "c": Color("#8d98a6")},
 			{"k": "m", "m": "furniture/cactus_medium_A", "x": 21.5, "z": 0.45, "s": 0.8, "solid": false},
 		],
@@ -173,6 +190,11 @@ static var PLACES := {
 		"wall": Color("#d8b48a"), "ceiling": Color("#f0ebe0"),
 		"spawn": Vector2(8, 10.8), "from": {"corridor": Vector2(8, 10.8)},
 		"spots": {"xiaoman": Vector2(7.3, 5.6), "zhouye": Vector2(8.7, 5.6)},
+		"marks": {
+			"饮料机": Vector3(13.2, 0, 0.4), "饮料机前": Vector3(13.2, 0, 1.5), "饮料机外": Vector3(12.9, 0, 2.6), "饮料机左": Vector3(12.2, 0, 2.0), "饮料机右": Vector3(14.2, 0, 2.0),
+			"食堂过道": Vector3(9.4, 0, 2.3), "食堂中间": Vector3(8.0, 0, 5.4), "食堂东角": Vector3(10.2, 0, 5.4), "食堂东南": Vector3(10.2, 0, 9.0), "食堂西南": Vector3(5.9, 0, 9.0), "食堂西角": Vector3(5.9, 0, 5.4),
+			"桌北左": Vector3(7.4, 0, 6.3), "桌北右": Vector3(8.6, 0, 6.3), "桌南": Vector3(6.9, 0, 7.7),
+		},
 		"lights": [Vector2(4, 4), Vector2(12, 4), Vector2(4, 8.5), Vector2(12, 8.5)],
 		"props": [
 			{"k": "box", "box": Vector3(8.0, 1.0, 0.9), "x": 6.0, "z": 0.75, "c": Color("#b7bcc4"), "id": "counter", "label": "打饭窗口"},
@@ -203,7 +225,11 @@ static var PLACES := {
 		"size": Vector2(16, 12), "wall_h": 3.4, "floor": Color("#a8805e"), "floor_tex": "wood",
 		"wall": Color("#d9c8a8"), "ceiling": Color("#efe8da"),
 		"spawn": Vector2(8, 10.8), "from": {"corridor": Vector2(8, 10.8)},
-		"spots": {"tingyu": Vector2(12.4, 7.75)},
+		"spots": {"tingyu": Vector2(12.4, 8.1)},
+		"marks": {
+			"听雨座位": Vector3(12.5, 0, 5.85), "对面座位": Vector3(12.5, 0, 7.35), "桌边": Vector3(10.7, 0, 6.6), "窗": Vector3(16.0, 0, 6.6),
+			"书架": Vector3(13.8, 0, 0.3), "书架前": Vector3(13.4, 0, 1.4), "书架旁": Vector3(14.4, 0, 1.4), "图书馆门口": Vector3(8.0, 0, 10.6), "馆中间": Vector3(10.4, 0, 9.2),
+		},
 		"lights": [Vector2(4, 4), Vector2(12, 4), Vector2(4, 8.5), Vector2(12, 8.5)],
 		"props": [
 			{"k": "shelf", "x": 2.4, "z": 0.25, "w": 3.6, "h": 2.4, "id": "shelf", "label": "书架"},
@@ -216,6 +242,8 @@ static var PLACES := {
 			{"k": "table", "x": 8.4, "z": 7.0, "w": 2.8, "d": 1.1, "c": Color("#8a6444")},
 			{"k": "table", "x": 12.6, "z": 6.6, "w": 2.4, "d": 1.1, "c": Color("#8a6444")},
 			{"k": "table", "x": 4.0, "z": 9.4, "w": 2.8, "d": 1.1, "c": Color("#8a6444")},
+			{"k": "bench", "x": 4.0, "z": 6.25, "w": 2.4}, {"k": "bench", "x": 8.4, "z": 7.75, "w": 2.4},
+			{"k": "bench", "x": 12.6, "z": 5.85, "w": 2.0}, {"k": "bench", "x": 12.6, "z": 7.35, "w": 2.0},
 			{"k": "m", "m": "furniture/book_set", "x": 12.2, "z": 6.6, "y": 0.75, "s": 0.4, "solid": false},
 			{"k": "m", "m": "furniture/lamp_table", "x": 13.4, "z": 6.4, "y": 0.75, "s": 0.35, "solid": false},
 			{"k": "window", "wall": "e", "at": 5.0, "w": 2.6, "h": 1.8, "y": 0.9},
@@ -233,6 +261,13 @@ static var PLACES := {
 		"ground": Color("#7d9a64"),
 		"spawn": Vector2(20, 3.8), "from": {"corridor": Vector2(20, 3.8)},
 		"spots": {"dazhuang": Vector2(31.5, 9.5)},
+		"marks": {
+			"器材箱北": Vector3(13.7, 0, 7.0), "器材箱": Vector3(15, 0, 12), "器材箱左": Vector3(13.7, 0, 12.6), "器材箱右": Vector3(16.3, 0, 12.6),
+			"跑道左": Vector3(13.2, 0, 19.0), "跑道右": Vector3(14.8, 0, 19.0),
+			"看台左": Vector3(6.4, 0, 9.25), "看台右": Vector3(7.6, 0, 9.25), "看台前": Vector3(7.0, 0, 11.0),
+			"篮筐": Vector3(37.4, 0, 9.5), "罚球线": Vector3(33.2, 0, 9.5), "篮下": Vector3(36.0, 0, 11.2), "球场中": Vector3(31.0, 0, 10.6), "球场西": Vector3(27.6, 0, 12.4),
+			"场边左": Vector3(31.0, 0, 14.9), "场边右": Vector3(32.1, 0, 14.9),
+		},
 		"props": [
 			{"k": "building", "x": 20, "z": -4.0, "w": 44, "d": 8, "h": 13, "c": Color("#e8e0d0"), "win": Color("#9ec3df")},
 			{"k": "gate", "x": 20, "z": 0.6, "w": 3.0, "d": 1.2, "to": "corridor", "label": "教学楼"},
@@ -243,6 +278,7 @@ static var PLACES := {
 			{"k": "box", "box": Vector3(13, 0.03, 9), "x": 31.5, "z": 9.5, "c": Color("#c98d5a"), "solid": false},
 			{"k": "box", "box": Vector3(13, 0.035, 0.08), "x": 31.5, "z": 5.0, "c": Color("#f4f1ea"), "solid": false},
 			{"k": "box", "box": Vector3(13, 0.035, 0.08), "x": 31.5, "z": 14.0, "c": Color("#f4f1ea"), "solid": false},
+			{"k": "bench", "x": 31.5, "z": 14.9, "w": 2.6},
 			{"k": "hoop", "x": 25.6, "z": 9.5, "r": 90},
 			{"k": "hoop", "x": 37.4, "z": 9.5, "r": -90, "id": "hoop", "label": "篮筐"},
 			{"k": "box", "box": Vector3(8, 0.45, 1.0), "x": 7, "z": 9.0, "c": Color("#8d6a4f"), "id": "stands", "label": "看台"},
@@ -262,6 +298,11 @@ static var PLACES := {
 		"ground": Color("#6f7d6a"), "ground_y": -14.0, "sea": true,
 		"spawn": Vector2(2.6, 4.2), "from": {"corridor": Vector2(2.6, 4.2)},
 		"spots": {"zhouye": Vector2(8.6, 10.6)},
+		"marks": {
+			"天台西边": Vector3(2.6, 0, 7.0), "天台中间": Vector3(6.4, 0, 9.6), "栏杆左": Vector3(7.7, 0, 11.42), "栏杆右": Vector3(8.9, 0, 11.42),
+			"海": Vector3(8.3, 0, 40),
+			"楼梯口": Vector3(2.6, 0, 4.3), "长椅左": Vector3(7.3, 0, 8.0), "长椅中": Vector3(8.0, 0, 8.0), "长椅右": Vector3(8.7, 0, 8.0), "长椅前": Vector3(8.0, 0, 9.6),
+		},
 		"props": [
 			{"k": "box", "box": Vector3(3.2, 2.8, 3.0), "x": 2.6, "z": 1.6, "c": Color("#c7c4bc")},
 			{"k": "box", "box": Vector3(3.4, 0.15, 3.2), "x": 2.6, "z": 1.6, "y": 2.8, "c": Color("#9a978f")},
@@ -278,14 +319,51 @@ static var PLACES := {
 			{"k": "building", "x": 8, "z": -26, "w": 20, "d": 10, "h": 22, "y": -14, "c": Color("#d8cfc0"), "win": Color("#a8c4dc")},
 			{"k": "building", "x": -24, "z": 18, "w": 10, "d": 10, "h": 12, "y": -14, "c": Color("#d4c2a8"), "win": Color("#a8c4dc")},
 			{"k": "building", "x": 40, "z": 20, "w": 12, "d": 10, "h": 10, "y": -14, "c": Color("#c8d0c0"), "win": Color("#a8c4dc")},
+			# 楼下的城区：从天台往南看，一直铺到海边
+			{"k": "building", "x": -71, "z": 42, "w": 10, "d": 11, "h": 7.0, "y": -14, "c": Color("#c9c3b8"), "win": Color("#a8c4dc")},
+			{"k": "building", "x": -47, "z": 39, "w": 9, "d": 11, "h": 8.0, "y": -14, "c": Color("#b8c2c8"), "win": Color("#a8c4dc")},
+			{"k": "building", "x": -22, "z": 41, "w": 14, "d": 10, "h": 5.0, "y": -14, "c": Color("#d8cfc0"), "win": Color("#a8c4dc")},
+			{"k": "building", "x": 8, "z": 41, "w": 9, "d": 10, "h": 6.5, "y": -14, "c": Color("#c9c3b8"), "win": Color("#a8c4dc")},
+			{"k": "building", "x": 32, "z": 42, "w": 13, "d": 10, "h": 4.0, "y": -14, "c": Color("#c8d0c0"), "win": Color("#a8c4dc")},
+			{"k": "building", "x": 61, "z": 48, "w": 15, "d": 12, "h": 5.0, "y": -14, "c": Color("#c9c3b8"), "win": Color("#a8c4dc")},
+			{"k": "building", "x": 85, "z": 45, "w": 13, "d": 8, "h": 8.0, "y": -14, "c": Color("#b8c2c8"), "win": Color("#a8c4dc")},
+			{"k": "building", "x": -74, "z": 64, "w": 13, "d": 12, "h": 5.0, "y": -14, "c": Color("#d4c2a8"), "win": Color("#a8c4dc")},
+			{"k": "building", "x": -44, "z": 69, "w": 13, "d": 11, "h": 7.0, "y": -14, "c": Color("#c9c3b8"), "win": Color("#a8c4dc")},
+			{"k": "building", "x": -23, "z": 64, "w": 13, "d": 8, "h": 4.0, "y": -14, "c": Color("#d8cfc0"), "win": Color("#a8c4dc")},
+			{"k": "building", "x": 5, "z": 70, "w": 13, "d": 12, "h": 8.0, "y": -14, "c": Color("#cfc4cc"), "win": Color("#a8c4dc")},
+			{"k": "building", "x": 29, "z": 71, "w": 14, "d": 9, "h": 9.5, "y": -14, "c": Color("#c9c3b8"), "win": Color("#a8c4dc")},
+			{"k": "building", "x": 47, "z": 66, "w": 12, "d": 11, "h": 6.5, "y": -14, "c": Color("#c9c3b8"), "win": Color("#a8c4dc")},
+			{"k": "building", "x": 75, "z": 66, "w": 14, "d": 12, "h": 5.0, "y": -14, "c": Color("#b8c2c8"), "win": Color("#a8c4dc")},
+			{"k": "building", "x": -73, "z": 86, "w": 12, "d": 10, "h": 8.0, "y": -14, "c": Color("#c8d0c0"), "win": Color("#a8c4dc")},
+			{"k": "building", "x": -49, "z": 87, "w": 14, "d": 9, "h": 6.5, "y": -14, "c": Color("#d4c2a8"), "win": Color("#a8c4dc")},
+			{"k": "building", "x": -30, "z": 86, "w": 14, "d": 8, "h": 6.5, "y": -14, "c": Color("#cfc4cc"), "win": Color("#a8c4dc")},
+			{"k": "building", "x": -3, "z": 86, "w": 14, "d": 10, "h": 6.5, "y": -14, "c": Color("#c9c3b8"), "win": Color("#a8c4dc")},
+			{"k": "building", "x": 20, "z": 95, "w": 10, "d": 10, "h": 8.0, "y": -14, "c": Color("#c9c3b8"), "win": Color("#a8c4dc")},
+			{"k": "building", "x": 43, "z": 90, "w": 11, "d": 10, "h": 7.0, "y": -14, "c": Color("#c8d0c0"), "win": Color("#a8c4dc")},
+			{"k": "building", "x": 60, "z": 91, "w": 9, "d": 10, "h": 4.0, "y": -14, "c": Color("#d4c2a8"), "win": Color("#a8c4dc")},
+			{"k": "building", "x": 82, "z": 91, "w": 14, "d": 10, "h": 8.0, "y": -14, "c": Color("#d8cfc0"), "win": Color("#a8c4dc")},
+			{"k": "building", "x": -67, "z": 119, "w": 15, "d": 9, "h": 4.0, "y": -14, "c": Color("#d8cfc0"), "win": Color("#a8c4dc")},
+			{"k": "building", "x": -54, "z": 116, "w": 11, "d": 12, "h": 9.5, "y": -14, "c": Color("#c9c3b8"), "win": Color("#a8c4dc")},
+			{"k": "building", "x": -34, "z": 124, "w": 16, "d": 12, "h": 5.0, "y": -14, "c": Color("#b8c2c8"), "win": Color("#a8c4dc")},
+			{"k": "building", "x": -14, "z": 117, "w": 13, "d": 11, "h": 9.5, "y": -14, "c": Color("#c9c3b8"), "win": Color("#a8c4dc")},
+			{"k": "building", "x": 13, "z": 119, "w": 12, "d": 11, "h": 7.0, "y": -14, "c": Color("#d4c2a8"), "win": Color("#a8c4dc")},
+			{"k": "building", "x": 26, "z": 119, "w": 15, "d": 11, "h": 5.0, "y": -14, "c": Color("#cfc4cc"), "win": Color("#a8c4dc")},
+			{"k": "building", "x": 52, "z": 119, "w": 16, "d": 9, "h": 4.0, "y": -14, "c": Color("#d8cfc0"), "win": Color("#a8c4dc")},
+			{"k": "building", "x": 70, "z": 120, "w": 12, "d": 12, "h": 5.0, "y": -14, "c": Color("#c9c3b8"), "win": Color("#a8c4dc")},
+			{"k": "building", "x": 92, "z": 120, "w": 11, "d": 10, "h": 4.0, "y": -14, "c": Color("#b8c2c8"), "win": Color("#a8c4dc")},
 		],
 	},
 	"road": {
-		"size": Vector2(40, 12), "outdoor": true, "floor": Color("#a7a7ae"), "floor_tex": "paving",
+		"size": Vector2(40, 12), "outdoor": true, "wide_south": true, "floor": Color("#a7a7ae"), "floor_tex": "paving",
 		"ground": Color("#5e6066"),
 		"spawn": Vector2(20, 2.6),
 		"from": {"mall": Vector2(38.2, 2.2), "bedroom": Vector2(1.8, 2.2)},
 		"spots": {"xiaoman": Vector2(15.5, 2.2), "zhouye": Vector2(23.6, 1.8)},
+		"marks": {
+			"便利店": Vector3(22.0, 0, 0.0), "店门口": Vector3(22.0, 0, 1.0), "店前左": Vector3(20.8, 0, 2.0), "店前右": Vector3(22.4, 0, 2.0), "长凳左": Vector3(17.9, 0, 0.6), "长凳右": Vector3(18.9, 0, 0.6), "广告牌": Vector3(24.0, 0, 13.9),
+			"路东里": Vector3(16.5, 0, 1.8), "路东外": Vector3(16.5, 0, 2.7), "路西里": Vector3(6.5, 0, 1.8), "路西外": Vector3(6.5, 0, 2.7), "小区门口": Vector3(2.6, 0, 2.0), "路最东": Vector3(28.0, 0, 2.2),
+			"路灯": Vector3(9.0, 0, 0.6), "灯下左": Vector3(8.2, 0, 1.8), "灯下右": Vector3(9.8, 0, 1.8), "猫": Vector3(11.6, 0, 0.9), "猫前": Vector3(11.6, 0, 2.0), "花坛东": Vector3(14.2, 0, 1.8),
+		},
 		"props": [
 			{"k": "box", "box": Vector3(40, 0.02, 5.6), "x": 20, "z": 6.2, "c": Color("#4a4c54"), "solid": false},
 			{"k": "box", "box": Vector3(1.6, 0.025, 0.14), "x": 4, "z": 6.2, "c": Color("#e8e4da"), "solid": false},
@@ -301,6 +379,8 @@ static var PLACES := {
 			{"k": "building", "x": 38.5, "z": -4, "w": 5, "d": 8, "h": 7, "c": Color("#d0c8b8"), "win": Color("#ffe4a8")},
 			{"k": "building", "x": 8, "z": 18, "w": 16, "d": 8, "h": 8, "c": Color("#c8c0b0"), "win": Color("#ffe4a8")},
 			{"k": "building", "x": 30, "z": 18, "w": 18, "d": 8, "h": 11, "c": Color("#bcb8c4"), "win": Color("#ffe4a8")},
+			{"k": "bench", "x": 18.4, "z": 0.6, "w": 2.2},
+			{"k": "box", "box": Vector3(6.4, 1.9, 0.08), "x": 24, "z": 13.9, "y": 2.6, "c": Color("#2f5f96"), "solid": false, "glow": 0.5, "text": "坐火车，去远方"},
 			{"k": "lamp_post", "x": 9, "z": 0.6, "lamp": true}, {"k": "lamp_post", "x": 31, "z": 0.6, "lamp": true},
 			{"k": "lamp_post", "x": 20, "z": 11.4, "lamp": true},
 			{"k": "tree", "x": 4, "z": 11.2, "s": 0.8}, {"k": "tree", "x": 14, "z": 11.2, "s": 0.8}, {"k": "tree", "x": 27, "z": 11.2, "s": 0.8}, {"k": "tree", "x": 36, "z": 11.2, "s": 0.8},
@@ -313,15 +393,22 @@ static var PLACES := {
 		],
 	},
 	"mall": {
-		"size": Vector2(24, 14), "wall_h": 5.0, "floor": Color("#bfbfcc"), "floor_tex": "marble",
+		"size": Vector2(24, 14), "wide_south": true, "wall_h": 5.0, "floor": Color("#bfbfcc"), "floor_tex": "marble",
 		"wall": Color("#c9c0d8"), "ceiling": Color("#ece8f2"),
 		"spawn": Vector2(12, 12.6), "from": {"road": Vector2(12, 12.6)},
 		"spots": {"xiaoman": Vector2(5, 2.9), "tingyu": Vector2(12, 2.9), "suwan": Vector2(19.2, 3.4)},
+		"marks": {
+			"奶茶店": Vector3(4.6, 0, 0.8), "奶茶前左": Vector3(4.0, 0, 2.3), "奶茶前右": Vector3(5.2, 0, 2.3), "商场西": Vector3(6.9, 0, 3.4), "书店": Vector3(12.6, 0, 0.8), "书店前": Vector3(12.6, 0, 2.4), "书店旁": Vector3(13.6, 0, 2.6),
+			"书架": Vector3(10.2, 0, 4.6), "书架后左": Vector3(9.7, 0, 3.6), "书架后右": Vector3(10.8, 0, 3.6), "打折筐": Vector3(15.5, 0, 2.0), "筐前左": Vector3(15.0, 0, 3.2), "筐前右": Vector3(16.2, 0, 3.2),
+			"沙发左": Vector3(14.6, 0, 8.1), "沙发右": Vector3(15.4, 0, 8.1), "沙发前": Vector3(15.0, 0, 9.8), "沙发旁": Vector3(16.8, 0, 9.0), "商场入口": Vector3(12.0, 0, 11.6),
+		},
 		"lights": [Vector2(6, 5), Vector2(18, 5), Vector2(6, 10), Vector2(18, 10)],
 		"props": [
 			{"k": "shop", "x": 5, "w": 5.6, "c": Color("#e0a458"), "text": "奶茶", "id": "tea", "label": "奶茶店"},
 			{"k": "shop", "x": 12, "w": 5.6, "c": Color("#5b8e7d"), "text": "书店", "id": "books", "label": "书店"},
 			{"k": "shop", "x": 19, "w": 5.6, "c": Color("#bc5f8a"), "text": "娃娃机", "id": "claw", "label": "娃娃机"},
+			{"k": "shelf", "x": 10.2, "z": 4.6, "w": 2.2, "h": 1.7, "d": 0.5, "two": true},
+			{"k": "box", "box": Vector3(1.3, 0.8, 0.7), "x": 15.5, "z": 2.0, "c": Color("#4cb5b0"), "text": "颜料七折"},
 			{"k": "m", "m": "furniture/couch_pillows", "x": 9.0, "z": 8.0, "s": 0.75, "label": "长椅", "id": "seat", "fp": 2.2},
 			{"k": "m", "m": "furniture/cactus_medium_A", "x": 12.0, "z": 8.0, "s": 1.3, "solid": true},
 			{"k": "m", "m": "furniture/couch_pillows", "x": 15.0, "z": 8.0, "s": 0.75, "fp": 2.2},
@@ -342,6 +429,10 @@ static var PLACES := {
 		"wall": Color("#e6dcc8"), "ceiling": Color("#f2ede4"),
 		"spawn": Vector2(2.9, 3.6), "from": {"road": Vector2(2.9, 3.9)},
 		"lights": [Vector2(2.8, 2.4)],
+		"marks": {
+			"床边": Vector3(1.6, 0, 1.9), "书桌": Vector3(4.4, 0, 0.4), "书桌前": Vector3(4.4, 0, 1.2), "书架": Vector3(2.4, 0, 0.3), "书架前": Vector3(2.4, 0, 1.2),
+			"窗": Vector3(3.4, 0, 0), "窗前": Vector3(3.25, 0, 0.9), "房门": Vector3(2.9, 0, 4.8), "门前": Vector3(2.9, 0, 3.9), "房间中": Vector3(3.0, 0, 2.4),
+		},
 		"props": [
 			{"k": "m", "m": "furniture/bed_single_A", "x": 0.95, "z": 1.7, "s": 0.95, "id": "bed", "label": "床", "fp": 1.5},
 			{"k": "m", "m": "furniture/cabinet_small", "x": 2.4, "z": 0.3, "s": 0.85, "id": "diary", "label": "书架", "fp": 0.85},

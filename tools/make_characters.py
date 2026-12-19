@@ -1546,10 +1546,41 @@ def pose_frame(rig, name, p, idle):
         q["head"] = bone_axis_rot(rig, "head", X, 8 + 1.5 * math.sin(two + 1))
         pz = rig.data.bones["hips"].head_local.z
         loc = Vector((0, 0.02, -(pz - 0.55)))
+    elif name in ("give", "wave", "lean", "write", "down"):
+        # 过场用的姿势：身体轻轻呼吸，手臂摆在固定位置
+        br = math.sin(two)
+        q["chest"] = bone_axis_rot(rig, "chest", X, -1.2 * br)
+        loc = Vector((0, 0, -0.004 - 0.002 * br))
+        if name == "give":      # 右手往前递东西
+            q["upper_arm_R"] = toward(rig, "upper_arm_R", FWD, 48 + 2 * br) @ toward(rig, "upper_arm_R", DOWN, 31)
+            q["forearm_R"] = toward(rig, "forearm_R", FWD, 32)
+            q["hand_R"] = toward(rig, "hand_R", UP, 15)
+            q["spine"] = bone_axis_rot(rig, "spine", X, 4)
+        elif name == "wave":    # 右手举起来左右挥
+            q["upper_arm_R"] = toward(rig, "upper_arm_R", UP, 62)
+            q["forearm_R"] = toward(rig, "forearm_R", UP, 100 + 16 * math.sin(two * 3))
+            q["head"] = bone_axis_rot(rig, "head", Y, 4)
+        elif name == "lean":    # 面朝栏杆，两只手搭在上面
+            for side in ("L", "R"):
+                q["upper_arm_" + side] = toward(rig, "upper_arm_" + side, FWD, 46) @ toward(rig, "upper_arm_" + side, DOWN, 31)
+                q["forearm_" + side] = toward(rig, "forearm_" + side, FWD, 62)
+            q["spine"] = bone_axis_rot(rig, "spine", X, 5)
+            q["chest"] = bone_axis_rot(rig, "chest", X, 4 - 1.2 * br)
+            q["head"] = bone_axis_rot(rig, "head", X, -5 + 1.5 * math.sin(two + 1))
+        elif name == "write":   # 在黑板上写字
+            q["upper_arm_R"] = toward(rig, "upper_arm_R", FWD, 88 + 4 * math.sin(two)) @ toward(rig, "upper_arm_R", DOWN, 31)
+            q["forearm_R"] = toward(rig, "forearm_R", UP, 38 + 7 * math.sin(two * 3))
+            q["head"] = bone_axis_rot(rig, "head", X, -8)
+        else:                   # 低着头看手里的东西
+            for side in ("L", "R"):
+                q.update(arm_base(rig, side, "front", p))
+            q["head"] = bone_axis_rot(rig, "head", X, 22 + 1.0 * br)
+            q["chest"] = bone_axis_rot(rig, "chest", X, 5 - 1.2 * br)
     return q, loc
 
 
-ACTIONS = {"idle": 3.0, "walk": 1.0, "run": 0.62, "talk": 2.4, "sit": 3.0}
+ACTIONS = {"idle": 3.0, "walk": 1.0, "run": 0.62, "talk": 2.4, "sit": 3.0,
+    "give": 2.4, "wave": 1.6, "lean": 3.0, "write": 2.0, "down": 3.0}
 
 
 def make_actions(rig, idle_pose):

@@ -1,5 +1,6 @@
 # 开发用：把所有角色摆成一排截图看效果。
 #   godot --path game --always-on-top -s res://tests/view_models.gd -- --out=目录
+# 加上 --avatars：只重新生成手机里用的头像 assets/avatars/*.png（改了角色长相以后跑一次，再打开一次编辑器导入）。
 extends SceneTree
 
 const Person := preload("res://scripts/person.gd")
@@ -73,6 +74,10 @@ func _run() -> void:
 	await _shot("lineup_side")
 	for p in people:
 		p.rotation.y = 0
+	if "--avatars" in OS.get_cmdline_user_args():
+		await _avatars(people, ids, cam)
+		quit()
+		return
 	# 脸部特写
 	for i in people.size():
 		var p: Node3D = people[i]
@@ -87,6 +92,16 @@ func _run() -> void:
 	for m in ["笑", "惊", "羞", "怒"]:
 		p0.mood(m)
 		await _shot("mood_" + m)
+	# 过场动作
+	cam.fov = 30
+	cam.position = Vector3(6, 1.4, 11)
+	cam.look_at(Vector3(0, 0.9, 0))
+	for k in Person.POSES:
+		for p in people:
+			p.pose = Person.POSES[k]
+		await _shot("pose_" + k)
+	for p in people:
+		p.pose = ""
 	# 走、跑
 	cam.fov = 30
 	cam.position = Vector3(0, 1.0, 12.5)
@@ -106,3 +121,26 @@ func _run() -> void:
 	cam.look_at(Vector3(people[0].position.x + 0.4, 1.2, 0))
 	await _shot("game_view")
 	quit()
+
+
+# 手机里的头像：每个人拍一张脸，裁成方形
+func _avatars(people: Array, ids: Array, cam: Camera3D) -> void:
+	DirAccess.make_dir_recursive_absolute("res://assets/avatars")
+	cam.fov = 20
+	for i in people.size():
+		if ids[i].begins_with("student"):
+			continue
+		var p: Node3D = people[i]
+		for q in people:
+			q.visible = q == p
+		p.mood("笑")
+		p.bubble("")
+		cam.position = p.position + Vector3(0.25, p.height - 0.1, 1.45)
+		cam.look_at(p.position + Vector3(0, p.height - 0.16, 0))
+		await create_timer(0.4).timeout
+		await RenderingServer.frame_post_draw
+		var img: Image = root.get_viewport().get_texture().get_image()
+		var h := img.get_height()
+		img = img.get_region(Rect2i((img.get_width() - h) / 2, 0, h, h))
+		img.resize(128, 128, Image.INTERPOLATE_LANCZOS)
+		img.save_png("res://assets/avatars/%s.png" % ids[i])

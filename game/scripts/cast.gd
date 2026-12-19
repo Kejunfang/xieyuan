@@ -31,8 +31,28 @@ const PLACE_ORDER := ["classroom", "corridor", "library", "rooftop", "playground
 const SLOT_NAMES := ["早上", "下午", "晚上"]
 const WEEK := ["周一", "周二", "周三", "周四", "周五", "周六", "周日"]
 
+# 第 30 天是 5 月 4 日（周一），第 1 天是 6 月 2 日（周二）
+const FIRST_MONTH := 5
+const FIRST_DATE := 4
+const MONTH_DAYS := {5: 31, 6: 30}
+# 日历上标出来的日子。[月, 日]: 文字
+const SCHOOL_DAYS := {[5, 11]: "模拟考", [5, 14]: "运动会", [5, 22]: "文化祭", [5, 26]: "志愿截止", [6, 2]: "毕业典礼"}
+const FESTIVALS := {[5, 1]: "劳动节", [5, 4]: "青年节", [5, 5]: "立夏", [5, 10]: "母亲节", [5, 21]: "小满", [6, 1]: "儿童节"}
+
 # 头顶气泡：剧本里写 小满[笑]：……
 const MOODS := {"笑": "♪", "惊": "！", "疑": "？", "汗": "；", "沉默": "……", "怒": "＃", "羞": "///", "叹": "～", "亮": "☆"}
+
+
+# 倒数第几天 → [月, 日]
+static func date_of(left: int) -> Array:
+	var d := FIRST_DATE + 30 - left
+	if d > MONTH_DAYS[FIRST_MONTH]:
+		return [FIRST_MONTH + 1, d - MONTH_DAYS[FIRST_MONTH]]
+	return [FIRST_MONTH, d]
+
+
+static func date_text(left: int) -> String:
+	return "%d月%d日" % date_of(left)
 
 
 static func person_id(name: String) -> String:
