@@ -3,7 +3,8 @@
 #
 # props 里每一项是一个东西，k 是种类：
 #   box      方块            box: Vector3(宽, 高, 深)  c: 颜色  y: 离地高度  r: 绕竖轴转几度
-#   m        KayKit 模型     m: assets/models/kaykit/ 下的路径  s: 缩放  r: 转角
+#   m        现成模型        m: assets/models/kaykit/ 下的路径，或 kenney/名字（assets/models/kenney/，默认放大 2 倍）
+#                            s: 缩放  r: 转角
 #   desk     课桌+椅子       r: 朝向（0 = 人面朝北坐）  chair: false 不要椅子
 #   shelf    书架            w h d：宽高深  r: 0 = 书朝南
 #   table    长桌            w d h  c
@@ -28,6 +29,7 @@
 # extras：背景里的路人同学 {m: student_m/student_f, x, z, r, sit}，只在上学日白天出现。
 extends RefCounted
 
+const KENNEY_SCALE := 2.0   # Kenney 家具大约是真实尺寸的一半
 const WOOD := Color("#b98a5a")
 const NAVY := Color("#2b3356")
 
@@ -105,7 +107,7 @@ static func footprint(p: Dictionary, size: Vector2) -> Rect2:
 			var b: Vector2 = p.b
 			return Rect2(a, Vector2.ZERO).expand(b).grow(0.06)
 		"m":
-			var sc = p.get("s", 1.0)
+			var sc = p.get("s", KENNEY_SCALE if p.m.begins_with("kenney/") else 1.0)
 			var k: float = sc.x if sc is Vector3 else sc
 			var e: float = p.get("fp", 0.9 * k)
 			return Rect2(x - e / 2, z - e / 2, e, e)
@@ -245,6 +247,11 @@ static var PLACES := {
 			{"k": "door", "wall": "s", "at": 8.0, "to": "corridor", "label": "走廊"},
 			{"k": "m", "m": "restaurant/plate", "x": 4.0, "z": 4.0, "y": 0.75, "s": 0.5, "solid": false},
 			{"k": "m", "m": "restaurant/plate", "x": 12.4, "z": 8.6, "y": 0.75, "s": 0.5, "solid": false},
+			# 饮料机旁边的冰柜，门口的垃圾桶和放餐盘的推车
+			{"k": "m", "m": "kenney/kitchenFridge", "x": 14.4, "z": 0.4},
+			{"k": "m", "m": "kenney/trashcan", "x": 6.6, "z": 11.5, "s": 1.6},
+			{"k": "table", "x": 9.8, "z": 11.4, "w": 1.0, "d": 0.5, "h": 0.9, "c": Color("#cdd4d9")},
+			{"k": "box", "box": Vector3(0.45, 0.14, 0.34), "x": 9.6, "z": 11.4, "y": 0.9, "c": Color("#e0934f"), "solid": false},
 		],
 		"extras": [
 			{"m": "student_m", "x": 3.2, "z": 3.3, "r": 0, "sit": true},
@@ -473,7 +480,7 @@ static var PLACES := {
 		"spots": {"xiaoman": Vector2(5, 2.9), "tingyu": Vector2(12, 2.9), "suwan": Vector2(19.2, 3.4)},
 		"marks": {
 			"奶茶店": Vector3(4.6, 0, 0.8), "奶茶前左": Vector3(4.0, 0, 2.3), "奶茶前右": Vector3(5.2, 0, 2.3), "商场西": Vector3(6.9, 0, 3.4), "书店": Vector3(12.6, 0, 0.8), "书店前": Vector3(12.6, 0, 2.4), "书店旁": Vector3(13.6, 0, 2.6),
-			"书架": Vector3(10.2, 0, 4.6), "书架后左": Vector3(9.7, 0, 3.6), "书架后右": Vector3(10.8, 0, 3.6), "打折筐": Vector3(15.5, 0, 2.0), "筐前左": Vector3(15.0, 0, 3.2), "筐前右": Vector3(16.2, 0, 3.2),
+			"书架": Vector3(10.2, 0, 3.4), "书架后左": Vector3(9.7, 0, 2.4), "书架后右": Vector3(10.8, 0, 2.4), "打折筐": Vector3(15.5, 0, 2.0), "筐前左": Vector3(15.0, 0, 3.2), "筐前右": Vector3(16.2, 0, 3.2),
 			"沙发左": Vector3(14.6, 0, 8.1), "沙发右": Vector3(15.4, 0, 8.1), "沙发前": Vector3(15.0, 0, 9.8), "沙发旁": Vector3(16.8, 0, 9.0), "商场入口": Vector3(12.0, 0, 11.6),
 		},
 		"lights": [Vector2(6, 5), Vector2(18, 5), Vector2(6, 10), Vector2(18, 10)],
@@ -481,11 +488,23 @@ static var PLACES := {
 			{"k": "shop", "x": 5, "w": 5.6, "c": Color("#d99a5c"), "kind": "tea", "text": "奶茶", "id": "tea", "label": "奶茶店"},
 			{"k": "shop", "x": 12, "w": 5.6, "c": Color("#5b8e7d"), "kind": "books", "text": "书店", "id": "books", "label": "书店"},
 			{"k": "shop", "x": 19, "w": 5.6, "c": Color("#d98299"), "kind": "claw", "text": "娃娃机", "id": "claw", "label": "娃娃机"},
-			{"k": "shelf", "x": 10.2, "z": 4.6, "w": 2.2, "h": 1.7, "d": 0.5, "two": true},
+			{"k": "shelf", "x": 10.2, "z": 3.4, "w": 2.0, "h": 1.5, "d": 0.5, "two": true},   # 书店摆到门口的书架
 			{"k": "box", "box": Vector3(1.3, 0.8, 0.7), "x": 15.5, "z": 2.0, "c": Color("#5fa9a5"), "text": "颜料七折"},
-			{"k": "sofa", "x": 9.0, "z": 8.0, "w": 2.3, "d": 0.9, "c": Color("#8fa6a0"), "label": "长椅", "id": "seat"},
+			{"k": "bench", "x": 9.0, "z": 8.0, "w": 2.4, "c": Color("#c9a77c"), "label": "长椅", "id": "seat"},
 			{"k": "pot", "x": 12.0, "z": 8.0, "s": 1.6}, {"k": "pot", "x": 1.0, "z": 12.8, "s": 1.4}, {"k": "pot", "x": 23.0, "z": 12.8, "s": 1.4},
 			{"k": "sofa", "x": 15.0, "z": 8.0, "w": 2.3, "d": 0.9, "c": Color("#8fa6a0")},
+			# 奶茶店：台面上的雪克机、咖啡机，门口一张高脚桌
+			{"k": "m", "m": "kenney/kitchenBlender", "x": 3.55, "z": 0.72, "y": 0.95, "s": 1.6, "solid": false},
+			{"k": "m", "m": "kenney/kitchenBlender", "x": 3.9, "z": 0.72, "y": 0.95, "s": 1.6, "solid": false},
+			{"k": "m", "m": "kenney/kitchenCoffeeMachine", "x": 5.6, "z": 0.74, "y": 0.95, "s": 1.6, "solid": false},
+			{"k": "m", "m": "kenney/kitchenFridgeSmall", "x": 6.9, "z": 0.75, "s": 1.9},
+			{"k": "table", "x": 2.0, "z": 4.4, "w": 0.7, "d": 0.7, "h": 1.0, "c": Color("#f3efe6")},
+			{"k": "m", "m": "kenney/stoolBar", "x": 1.35, "z": 4.4, "r": 90},
+			{"k": "m", "m": "kenney/stoolBar", "x": 2.65, "z": 4.4, "r": -90},
+			{"k": "m", "m": "kenney/trashcan", "x": 3.7, "z": 9.0, "s": 1.5},
+			{"k": "m", "m": "kenney/trashcan", "x": 20.3, "z": 9.0, "s": 1.5},
+			{"k": "m", "m": "kenney/pottedPlant", "x": 23.3, "z": 2.4},
+			{"k": "m", "m": "kenney/pottedPlant", "x": 0.7, "z": 2.4},
 			{"k": "box", "box": Vector3(0.6, 5.0, 0.6), "x": 3.0, "z": 9.0, "c": Color("#f7f5f1")},
 			{"k": "box", "box": Vector3(0.6, 5.0, 0.6), "x": 21.0, "z": 9.0, "c": Color("#f7f5f1")},
 			# 二楼的走廊边：白色楼板、灯带、玻璃栏板
@@ -528,6 +547,18 @@ static var PLACES := {
 			{"k": "box", "box": Vector3(1.84, 0.025, 1.34), "x": 3.1, "z": 2.8, "c": Color("#d3dedd"), "solid": false},
 			{"k": "window", "wall": "n", "at": 3.6, "w": 1.6, "h": 1.2, "y": 1.0, "curtain": Color("#c3d2d6")},
 			{"k": "door", "wall": "s", "at": 2.9, "to": "road", "label": "出门"},
+			# 住了好几年的房间：衣柜上堆着纸箱，桌上有电脑和一盆小绿植，床头墙上贴着海报
+			{"k": "m", "m": "kenney/bookcaseClosedDoors", "x": 5.33, "z": 2.75, "r": -90},
+			{"k": "m", "m": "kenney/bookcaseClosedDoors", "x": 5.33, "z": 3.55, "r": -90},
+			{"k": "m", "m": "kenney/cardboardBoxClosed", "x": 5.3, "z": 3.3, "y": 1.7, "s": 1.6, "r": 10, "solid": false},
+			{"k": "m", "m": "kenney/cabinetBedDrawerTable", "x": 0.4, "z": 2.7},
+			{"k": "m", "m": "kenney/books", "x": 0.4, "z": 2.7, "y": 0.52, "s": 1.6, "r": 15, "solid": false},
+			{"k": "m", "m": "kenney/laptop", "x": 4.05, "z": 0.42, "y": 0.74, "s": 1.5, "solid": false},
+			{"k": "m", "m": "kenney/plantSmall2", "x": 3.78, "z": 0.25, "y": 0.74, "s": 2.2, "solid": false},
+			{"k": "m", "m": "kenney/trashcan", "x": 5.3, "z": 1.15, "s": 1.2},
+			{"k": "m", "m": "kenney/coatRackStanding", "x": 4.3, "z": 4.45},
+			{"k": "decor", "d": "frame", "x": 0.0, "y": 1.55, "z": 1.0, "r": 90, "w": 0.6, "h": 0.85, "c": Color("#6f8fb3")},
+			{"k": "decor", "d": "frame", "x": 0.0, "y": 1.45, "z": 1.8, "r": 90, "w": 0.45, "h": 0.6, "c": Color("#e2a36f")},
 		],
 	},
 }

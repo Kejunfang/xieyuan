@@ -28,3 +28,6 @@ tools/vroid/*.vroid
 
 # 角色模型的备份（和 tools/vroid/ 一样的文件，太大）
 /assets/character/
+
+# 下载的素材原包（不能转发）。用到的模型复制进 game/assets/models/，连同授权文件
+/assets/models/

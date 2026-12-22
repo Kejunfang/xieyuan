@@ -126,7 +126,7 @@ static func build(map: String, font: Font) -> Node3D:
 					root.add_child(tl)
 			"m":
 				var node := _model(p.m)
-				var s = p.get("s", 1.0)
+				var s = p.get("s", Places.KENNEY_SCALE if p.m.begins_with("kenney/") else 1.0)
 				node.scale = s if s is Vector3 else Vector3.ONE * s
 				node.rotation.y = r
 				node.position = Vector3(x, p.get("y", 0.0), z)
@@ -655,9 +655,18 @@ static func _ensure_materials() -> void:
 
 
 static func _model(path: String) -> Node3D:
+	var kenney := path.begins_with("kenney/")
 	if not _models.has(path):
-		_models[path] = load("res://assets/models/kaykit/%s.gltf" % path)
-	return _models[path].instantiate()
+		_models[path] = load(("res://assets/models/%s.glb" if kenney else "res://assets/models/kaykit/%s.gltf") % path)
+	var node: Node3D = _models[path].instantiate()
+	if not kenney:
+		return node
+	# Kenney 家具的原点在一个角上：包一层，让底面中心对准原点，摆放和转向都按中心算
+	var a := _aabb_of(node)
+	node.position = -Vector3(a.get_center().x, a.position.y, a.get_center().z)
+	var pivot := Node3D.new()
+	pivot.add_child(node)
+	return pivot
 
 
 static func _aabb_of(node: Node3D) -> AABB:

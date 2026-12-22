@@ -8,6 +8,7 @@ const DARK := Color("#454c58")
 const WHITE := Color("#f4f4f0")
 # 书、商品的颜色：饱和度压低，放在一起不吵
 const GOODS := [Color("#d98b7a"), Color("#7fa3c7"), Color("#8fb59a"), Color("#e6c47c"), Color("#f2efe6"), Color("#b59cc0"), Color("#5c6f94"), Color("#e7b7b0"), Color("#86b9bd")]
+const TEA := [Color("#d9b48c"), Color("#c99470"), Color("#ead2b0"), Color("#b8cf98"), Color("#e9b4b9")]   # 奶茶、红茶、椰奶、抹茶、草莓
 const SIGNS := [Color("#4f7f8f"), Color("#c9705c"), Color("#d9a54a"), Color("#6f8f6a"), Color("#5c6f94")]
 
 static var _crown: ArrayMesh
@@ -90,9 +91,11 @@ static func storefront(b, xf: Transform3D, w: float, h: float, kind: String, fra
 			for k in 4:
 				lit.call(Vector3(w / 4 - 0.5, 0.03, 0.01), Vector3((i - 1.5) * w / 4, h - 0.45 - k * 0.13, 0.08), Color("#d9b98c"))
 		lit.call(Vector3(w - 0.2, 0.04, 0.12), Vector3(0, 1.2, 0.07), Color("#c9a77c"))
+		# 一排做好的样品杯：一样高的杯子，颜色是茶的颜色，白盖子
 		for i in int(w / 0.22):
-			var bh := rng.randf_range(0.14, 0.26)
-			lit.call(Vector3(0.12, bh, 0.08), Vector3(-w / 2 + 0.2 + i * 0.22, 1.22 + bh / 2, 0.08), GOODS[rng.randi() % GOODS.size()])
+			var cx := -w / 2 + 0.2 + i * 0.22
+			lit.call(Vector3(0.1, 0.17, 0.08), Vector3(cx, 1.22 + 0.085, 0.08), TEA[rng.randi() % TEA.size()])
+			lit.call(Vector3(0.11, 0.025, 0.09), Vector3(cx, 1.405, 0.08), Color("#fbfaf6"))
 	# 玻璃的框
 	var n := maxi(2, int(round(w / 1.5)))
 	if n % 2 == 1:
