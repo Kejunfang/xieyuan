@@ -17,6 +17,7 @@ const CameraRig := preload("res://scripts/camera_rig.gd")
 const RUN_SPEED := 4.0
 const WALK_SPEED := 2.1
 const SEA_DAYS := [28]           # 倒数第几天天台上看得见海（周野说一年只有十几天）
+const SCHOOL := ["classroom", "corridor", "cafeteria", "library", "playground", "rooftop"]
 const TALK_DIST := 1.9
 const LOOK_DIST := 1.1
 const CAM_KEY_SPEED := 2.2      # J/L 左右转镜头（弧度/秒）
@@ -512,6 +513,7 @@ func enter(map: String, from := "") -> void:
 
 func refresh() -> void:
 	rig.focus = player   # 下面要删掉重建所有人，镜头不能还对着他们
+	_dress_me()
 	placed = world.placement()
 	for who in people:
 		people[who].body.queue_free()
@@ -538,7 +540,7 @@ func _spawn(who: String, at: Vector2, ev) -> void:
 	cs.position.y = 0.85
 	body.add_child(cs)
 	var look := Person.new()
-	look.setup(who, font)
+	look.setup(who, font, _outfit(who))
 	body.add_child(look)
 	place.add_child(body)
 	body.position = Vector3(at.x, 0, at.y)
@@ -549,6 +551,26 @@ func _spawn(who: String, at: Vector2, ev) -> void:
 	var mark := _has_story(who, ev)
 	look.show_mark(mark)
 	people[who] = {"body": body, "look": look, "ev": ev, "mark": mark}
+
+
+# 在学校穿校服；上学日白天在外面也还没换下来；周末、放学回家以后穿便服（<id>_casual.glb）
+func _outfit(id: String) -> String:
+	var uniform: bool = state.loc in SCHOOL or (state.weekday() < 5 and state.slot < 2)
+	return id if uniform else id + "_casual"
+
+
+# 换了时段或地点，玩家角色也要换衣服
+func _dress_me() -> void:
+	var model := _outfit("me")
+	if me.model == model:
+		return
+	var old := me
+	me = Person.new()
+	me.setup("me", font, model)
+	me.rotation.y = old.rotation.y
+	player.remove_child(old)
+	old.queue_free()
+	player.add_child(me)
 
 
 # 这个人头顶要不要闪"!"：有 TA 自己的新剧情，或者可以叫上另一个人一起（三人行）
@@ -586,7 +608,7 @@ func _spawn_extras(data: Dictionary) -> void:
 		cs.position.y = 0.8
 		body.add_child(cs)
 		var look := Person.new()
-		look.setup("", font, e.m)
+		look.setup("", font, _outfit(e.m))
 		look.sitting = e.get("sit", false)
 		body.add_child(look)
 		place.add_child(body)

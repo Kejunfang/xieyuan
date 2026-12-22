@@ -3,6 +3,7 @@
 # 用法（在项目根目录）：
 #   1. VRoid Studio 里导出 VRM，存成 tools/vroid/<id>.vrm（id 见 make_characters.py 的 CAST，如 xiaoman）
 #   2. blender -b --factory-startup -P tools/import_vroid.py -- xiaoman zhouye
+#   便服：VRoid 里换好衣服另存成 tools/vroid/<id>_casual.vrm，再 -- xiaoman_casual
 #
 # 做的事：按设定的身高缩放；骨头改成游戏里的名字；手臂放成 A 字、手指自然弯曲；
 # 头发减面；贴图缩小并合并；表情并成十几个（见 EXPR）；动画直接用 make_characters.py 里的。
@@ -552,8 +553,17 @@ def decimate(ob, limit):
     bpy.ops.object.modifier_apply(modifier=md.name)
 
 
+def look_for(cid):
+    """返回 (CAST 里的角色名, 调整)。便服 xiaoman_casual 沿用 xiaoman 的发色、眼睛，校服才有的（背心、裙子、领带颜色）不用"""
+    if cid.endswith("_casual"):
+        base = cid[:-len("_casual")]
+        return base, {k: v for k, v in LOOK.get(base, {}).items() if k not in ("vest", "skirt", "tint")}
+    return cid, LOOK.get(cid, {})
+
+
 def convert(cid):
-    spec, look = mc.CAST[cid], LOOK.get(cid, {})
+    base, look = look_for(cid)
+    spec = mc.CAST[base]
     tmp = tempfile.mkdtemp()
     bpy.ops.wm.read_factory_settings(use_empty=True)
     glb = os.path.join(tmp, cid + ".glb")

@@ -452,7 +452,8 @@ func _check_places() -> void:
 
 
 func _check_models() -> void:
-	for id in ["me", "xiaoman", "zhouye", "tingyu", "dazhuang", "suwan", "student_m", "student_f"]:
+	var ids := ["me", "xiaoman", "zhouye", "tingyu", "dazhuang", "suwan", "student_m", "student_f"]
+	for id in ids + ids.map(func(i): return i + "_casual"):   # 校服和便服各一套
 		var path := "res://assets/characters/%s.glb" % id
 		if not ResourceLoader.exists(path):
 			_ok(false, "缺角色模型 %s（运行 blender -b --factory-startup -P tools/make_characters.py）" % path)

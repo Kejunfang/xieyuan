@@ -44,13 +44,15 @@ var _mark: Label3D
 var _turn: Tween
 var _turn_goal := 0.0
 var _font: Font
+var model := ""   # 载入的是哪个模型（xiaoman / xiaoman_casual ...）
 
 
-# id：角色（me/xiaoman/...），路人用 "" 加 model
-func setup(id: String, font: Font, model := "") -> void:
+# id：角色（me/xiaoman/...），路人用 "" 加 model_id；model_id 也用来换便服（xiaoman_casual）
+func setup(id: String, font: Font, model_id := "") -> void:
 	who = id
 	_font = font
-	var scene: PackedScene = load("res://assets/characters/%s.glb" % (model if model != "" else id))
+	model = model_id if model_id != "" else id
+	var scene: PackedScene = load("res://assets/characters/%s.glb" % model)
 	_model = scene.instantiate()
 	add_child(_model)
 	Toon.apply_character(_model)

@@ -1,6 +1,6 @@
 # 开发用：把所有角色摆成一排截图看效果。
 #   godot --path game --always-on-top -s res://tests/view_models.gd -- --out=目录
-# 加上 --avatars：只重新生成手机里用的头像 assets/avatars/*.png（改了角色长相以后跑一次，再打开一次编辑器导入）。
+# 加上 --casual：看便服。加上 --avatars：只重新生成手机里用的头像 assets/avatars/*.png（改了角色长相以后跑一次，再打开一次编辑器导入）。
 extends SceneTree
 
 const Person := preload("res://scripts/person.gd")
@@ -55,11 +55,12 @@ func _run() -> void:
 
 	var ids := ["me", "xiaoman", "zhouye", "tingyu", "dazhuang", "suwan", "student_m", "student_f"]
 	var people := []
+	var suffix := "_casual" if "--casual" in OS.get_cmdline_user_args() else ""   # 加 --casual：看便服
 	for i in ids.size():
-		if not ResourceLoader.exists("res://assets/characters/%s.glb" % ids[i]):
+		if not ResourceLoader.exists("res://assets/characters/%s.glb" % (ids[i] + suffix)):
 			continue
 		var p := Person.new()
-		p.setup(ids[i] if not ids[i].begins_with("student") else "", font, ids[i])
+		p.setup(ids[i] if not ids[i].begins_with("student") else "", font, ids[i] + suffix)
 		stage.add_child(p)
 		p.position = Vector3((i - (ids.size() - 1) / 2.0) * 0.85, 0, 0)
 		people.append(p)
