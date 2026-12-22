@@ -157,7 +157,7 @@ func title() -> void:
 	music.play("title")
 	var old = GameState.load_saved()
 	var buttons := [["开始游戏", false]]
-	if old and old.day < World.PLAYABLE_DAYS:
+	if old and old.day < World.PLAYABLE_DAYS and not old.has_flag("结局"):
 		buttons.push_front(["继续上次", true])
 	var resume = await ui.card("毕业前三十天", ["（暂定名）"], buttons)
 	player.visible = true
@@ -172,8 +172,8 @@ func title() -> void:
 	if state.pending != "" and story.by_id.has(state.pending):
 		await run_event(story.by_id[state.pending], false)
 	# 上次在固定剧情播到一半时关掉的，从头再播
-	for ev in world.autos():
-		await run_event(ev, false)
+	if await _run_autos() < 0:
+		return
 	if await _keep_date():
 		return
 	_start_guide()
@@ -188,24 +188,25 @@ func finish() -> void:
 		if state.rel[who] > 0:
 			met.append(Cast.PEOPLE[who].full)
 	var lines := [
-		"剩下的 %d 天，还在写。" % (30 - World.PLAYABLE_DAYS),
-		"这一周，你陪过的人：" + ("、".join(met) if met else "谁也没有"),
+		"谢谢你玩到这里。",
+		"这三十天，你陪过的人：" + ("、".join(met) if met else "谁也没有"),
 	]
 	if debug:
 		lines.append("（调试：小满对你 %d，小满对周野 %d）" % [state.love.me, state.love.zhou])
 	ui.set_hud(false)
 	ui.fade(false)
-	if autoplay:
+	if autoplay or _shots_mode:
 		print("自动试玩结束：", lines, " 事件 ", state.done.size(), " 个")
 		get_tree().quit()
 		return
-	await ui.card("第一周结束", lines, [["回到标题", 1]])
+	await ui.card("毕业前三十天", lines, [["回到标题", 1]])
 	title()
 
 
 # ---------- 时段 ----------
 func start_slot() -> void:
 	busy = true
+	player.visible = true   # 转折点那一段会把"我"藏起来
 	ui.set_controls_visible(false)
 	enter(world.default_place())
 	state.save()
@@ -214,15 +215,31 @@ func start_slot() -> void:
 	await ui.banner("距离毕业 %d 天" % state.left(), "%s %s · %s" % [Cast.date_text(state.left()), Cast.WEEK[state.weekday()], Cast.SLOT_NAMES[state.slot]])
 	ui.set_hud(true)
 	await _receive_messages()
-	var autos: Array = world.autos()
-	for ev in autos:
-		await run_event(ev, false)
+	var played := await _run_autos()
+	if played < 0:
+		return
 	if await _keep_date():
 		return
-	if autos.is_empty():
+	if played == 0:
 		await roll_random()
 	_start_guide()
 	busy = false
+
+
+# 固定剧情一个接一个播（前一个播完，后一个的"之后"才满足，所以每次重新找）。
+# 返回播了几个；剧本把时段结束了、或者播完了结局，返回 -1
+func _run_autos() -> int:
+	var here := [state.day, state.slot]
+	var n := 0
+	while true:
+		var next: Array = world.autos()
+		if next.is_empty():
+			return n
+		await run_event(next[0], false)
+		n += 1
+		if [state.day, state.slot] != here or world.is_last_day_over():
+			return -1
+	return n
 
 
 func _receive_messages() -> void:
@@ -335,6 +352,15 @@ func run_event(ev: Dictionary, spends: bool) -> void:
 	_finish_walks()
 	ui.hide_dialog()
 	state.pending = ""
+	if state.has_flag("结局"):
+		await ui.fade(true, 1.2)
+		_end_talk()
+		ui.cinema(false)
+		await finish()
+		return
+	if state.has_flag("结束时段"):   # 剧本写了 [标记 结束时段]：这个时段到此为止
+		state.flags.erase("结束时段")
+		spends = true
 	state.save()
 	if spends:
 		await ui.fade(true, 0.4)
@@ -354,6 +380,7 @@ func run_event(ev: Dictionary, spends: bool) -> void:
 
 func _reset_stage() -> void:
 	_end_talk()
+	player.visible = true
 	refresh()
 	for n in extras:   # 剧本里让路人走开了的话，播完要回来（refresh 不会重摆同一批路人）
 		n.visible = true
@@ -561,12 +588,15 @@ func _outfit(id: String) -> String:
 
 # 换了时段或地点，玩家角色也要换衣服
 func _dress_me() -> void:
-	var model := _outfit("me")
+	_set_me_model("me", _outfit("me"))
+
+
+func _set_me_model(id: String, model: String) -> void:
 	if me.model == model:
 		return
 	var old := me
 	me = Person.new()
-	me.setup("me", font, model)
+	me.setup(id, font, model)
 	me.rotation.y = old.rotation.y
 	player.remove_child(old)
 	old.queue_free()
@@ -714,7 +744,7 @@ func _process(delta: float) -> void:
 		return
 	if autoplay:
 		_autoplay_step()
-	if not busy and not ui.overlay_open():
+	if (not busy or _piloting) and not ui.overlay_open():
 		var turn := 0.0
 		var tilt := 0.0
 		if Input.is_physical_key_pressed(KEY_J):
@@ -733,7 +763,7 @@ func _process(delta: float) -> void:
 
 
 func _physics_process(delta: float) -> void:
-	if busy or ui.overlay_open():
+	if (busy and not _piloting) or ui.overlay_open():
 		player.velocity = Vector3.ZERO
 		if not _walks.has("me"):   # 过场里正在走
 			me.velocity_hint = Vector3.ZERO
@@ -767,7 +797,8 @@ func _physics_process(delta: float) -> void:
 	player.move_and_slide()
 	player.position.y = 0
 	me.velocity_hint = player.velocity
-	_guide_moved(player.velocity.length() * delta, speed == RUN_SPEED)
+	if not _piloting:
+		_guide_moved(player.velocity.length() * delta, speed == RUN_SPEED)
 	# 往旁边走的时候，镜头慢慢绕到身后（刚手动转过镜头就先不动）
 	if move.length() > 0.1 and rig.now() - rig.last_manual > 1.5:
 		rig.follow_behind(atan2(move.x, move.z), delta * 1.2 * absf(dir.x))
@@ -808,7 +839,7 @@ func _update_target() -> void:
 	if target != null:
 		pointer.position = target.pos
 	ui.set_action(target.label if target else "", target.name if target else "")
-	ui.set_controls_visible(not busy and not ui.overlay_open())
+	ui.set_controls_visible((not busy or _piloting) and not ui.overlay_open())
 	if target != null:
 		ui.set_action(target.label, target.name)
 
@@ -816,7 +847,7 @@ func _update_target() -> void:
 # ---------- 输入 ----------
 func _unhandled_input(event: InputEvent) -> void:
 	# 转镜头：手机上右边拖动，电脑上按住鼠标拖动
-	if not busy and not ui.overlay_open():
+	if (not busy or _piloting) and not ui.overlay_open():
 		if event is InputEventScreenDrag and event.index != ui.stick_touch() \
 				and event.position.x > get_viewport().get_visible_rect().size.x / 2:
 			rig.turn(event.relative.x * CAM_DRAG, event.relative.y * CAM_DRAG * 50)
@@ -1061,6 +1092,8 @@ func run_command(name: String, args: Array) -> void:
 			await ui.fade(false)
 		"音乐":
 			music.play(args[0] if args else "")
+		"操控":
+			await _pilot(Cast.person_id(args[0]), _where(args[1]))
 		"镜头":
 			var who := Cast.person_id(args[0]) if args else "me"
 			rig.end_shot()
@@ -1072,6 +1105,7 @@ func run_command(name: String, args: Array) -> void:
 			var who := Cast.person_id(args[0])
 			_walks.erase(who)
 			_body(who).position = _where(args[1])
+			_body(who).visible = true
 			_look(who).pose = ""   # 换了地方就重新站好，要坐下再写 > 动作
 			_look(who).velocity_hint = Vector3.ZERO
 			if args.size() > 2:
@@ -1088,6 +1122,8 @@ func run_command(name: String, args: Array) -> void:
 				_finish_walks()
 		"看":
 			_look(Cast.person_id(args[0])).turn_to(_where(args[1]))
+		"藏":   # 这一幕里先不出现（再写 > 站 就回来了）
+			_body(Cast.person_id(args[0])).visible = false
 		"动作":
 			_look(Cast.person_id(args[0])).pose = Person.POSES.get(args[1], "")   # "停"：恢复平常站姿
 		"路人":
@@ -1122,6 +1158,54 @@ func run_command(name: String, args: Array) -> void:
 			_face_each_other(Cast.person_id(args[0]))
 
 
+# 转折点那一分钟：玩家操控别人（周野）走到某个位置。
+# 做法是把"我"的身体借给他：换成他的模型、放到他站的地方，他本人先藏起来；走到了再换回来。
+# "我"之后就不在这张地图上了（这一段本来就没有"我"）。
+var _piloting := false
+var _shots_mode := false   # 截图模式：不等人操作
+
+func _pilot(who: String, to: Vector3) -> void:
+	var npc: Dictionary = people[who]
+	ui.hide_dialog()
+	_finish_walks()
+	# "我"还在画面里的话，留一个站在原地（越走越远，变成画面边上的一个小人）
+	if player.visible:
+		var stay := Person.new()
+		stay.setup("me", font, _outfit("me"))
+		place.add_child(stay)
+		stay.position = Vector3(player.position.x, 0, player.position.z)
+		stay.rotation.y = me.rotation.y
+		stay.take(me._item_name)
+	_set_me_model(who, _outfit(who))
+	player.position = npc.body.position
+	me.rotation.y = atan2(to.x - player.position.x, to.z - player.position.z)   # 面朝要去的地方，回头才看得见留在原地的人
+	npc.body.visible = false
+	player.visible = true
+	rig.end_shot()
+	rig.end_talk()
+	_fixed_shot = false
+	_talk_with = ""
+	rig.focus = player
+	rig.set_behind(me.rotation.y)
+	rig.snap()
+	_piloting = true
+	ui.pilot_controls(true)
+	var flat := func(): return Vector2(player.position.x - to.x, player.position.z - to.z).length()
+	if autoplay or _shots_mode:
+		player.position = to
+	while flat.call() > 0.9:
+		await get_tree().process_frame
+	_piloting = false
+	ui.pilot_controls(false)
+	player.velocity = Vector3.ZERO
+	npc.body.position = Vector3(player.position.x, 0, player.position.z)
+	npc.look.rotation.y = me.rotation.y
+	npc.look.velocity_hint = Vector3.ZERO
+	npc.body.visible = true
+	player.visible = false
+	_set_me_model("me", _outfit("me"))
+
+
 # 窗外的烟花：来、最后（一朵大的）、停
 func _fireworks(what: String) -> void:
 	if what == "停":
@@ -1130,9 +1214,16 @@ func _fireworks(what: String) -> void:
 		return
 	if not is_instance_valid(_sparks):
 		_sparks = Fireworks.new()
-		_sparks.glass = PlaceBuilder.glass
+		var marks: Dictionary = Places.PLACES[state.loc].get("marks", {})
+		var outdoor: bool = Places.PLACES[state.loc].get("outdoor", false)
+		# 室内画在窗玻璃上，往窗外的方向放；室外画在天上，往"海"（天台上是江对岸）的方向放
+		_sparks.glass = sky_mat if outdoor else PlaceBuilder.glass
 		_sparks.env = env
-		var d := _where("窗") - _where("窗前")
+		var d := Vector3(0, 0, -1)
+		if marks.has("窗") and marks.has("窗前"):
+			d = marks["窗"] - marks["窗前"]
+		elif marks.has("海"):
+			d = marks["海"] - player.position
 		_sparks.toward = atan2(d.x, d.z)
 		place.add_child(_sparks)
 	if what == "最后":
@@ -1391,14 +1482,18 @@ func _screenshot_tour(dir: String) -> void:
 	get_tree().quit()
 
 
-# 播一个事件，每句台词、每次换镜头都截一张：godot --path game -- --event=d30 --shots=目录 [--choice=1]
+# 播一个事件，每句台词、每次换镜头都截一张：godot --path game -- --event=d30 --shots=目录 [--choice=1] [--flags=routeHelp]
 func _screenshot_event(id: String, dir: String) -> void:
 	DirAccess.make_dir_recursive_absolute(dir)
 	_new_game(GameState.new())
+	_shots_mode = true
 	var choice := 0
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--choice="):
 			choice = int(a.substr(9))
+		elif a.begins_with("--flags="):   # 比如 --flags=routeHelp,pageAsk
+			for f in a.substr(8).split(","):
+				state.add_flag(f)
 	var ev: Dictionary = story.by_id[id]
 	state.day = 30 - ev.from
 	state.slot = ev.slots[0]

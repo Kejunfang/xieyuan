@@ -115,21 +115,23 @@
 
 ## 现状
 
-**正式版（Godot 4，`game/`）第一阶段**：3D 框架 + 第一周（第 30～24 天）
+**正式版（Godot 4，`game/`）**：3D 框架 + 完整 30 天（第 30～1 天）、转折点、三条路线和结局
 - 第三人称镜头（碰墙自动拉近、对话过肩镜头），9 个按真实尺寸搭的地点，6 个角色 + 背景里的路人同学
 - 新的"闲聊 → 一起度过"循环、三人行、手机（通讯录 / 短信 / 日历）、表情气泡
 - 第一周剧情按新循环重写扩写：每人分阶段的闲聊、关系线、日常同行，周末事件，短信邀约
 - 第一周所有主要事件（32 个）都有走位和镜头，分 2～3 幕；重要事件约 40 句以上，独自一人的和偶发的短一些。日常同行和闲聊仍是短的
+- 第二周（三模、体检、篮球赛、范文、奶茶赌约、医院）、第三周（晚会分组、做灯塔、彩排夜）、转折点（毕业晚会：操场 → 楼梯口玩家改为操控周野 → 天台烟花）、第 11 天选路线、帮忙 / 阻挠 / 退出三条线、毕业照、毕业典礼、三个结局（`game/story/02`～`06`、`13`）
 - 自动存档、占位音乐、网页导出（不需要多线程，GitHub Pages 能用）
 
 **还没有的**
-- 第 23 天以后的剧情、转折点、三条路线和结局
+- 第一周的台词按新写法再过一遍（`docs/ideas/补完计划.md` 第二节）
+- 新场景的音乐（exam、game、rehearsal、gala、turn、fireworks、after、sea、rain、graduation、ending、ending_alone，见 `docs/ideas/bgm.md`；没放文件的时候那一段是安静的）
 - 安卓导出、部署、手机真机测试
 
 **怎么玩和改**
 - 电脑：用 Godot 4.8 打开 `game/` 文件夹，按 F5
 - 网页版：`/Applications/Godot.app/Contents/MacOS/Godot --headless --path game --export-release Web`，然后 `cd build/web && python3 -m http.server 8000`，手机连同一个 Wi‑Fi 打开 `http://电脑的IP:8000`
-- 网址后面加 `?debug`，第一周结束时会显示隐藏数值
+- 网址后面加 `?debug`，结局画面会显示隐藏数值
 - 改台词：`game/story/`（说明见 `game/story/怎么改.md`）
 - 改地图：`game/scripts/places.gd`（文件开头有说明）
 - 改角色长相：在 VRoid Studio 里打开 `tools/vroid/<名字>.vroid` 改，导出 VRM 存成 `tools/vroid/<名字>.vrm`，再运行 `blender -b --factory-startup -P tools/import_vroid.py -- <名字>`（要装 Blender）。身高在 `tools/make_characters.py` 的 CAST 里，发色和裙长在 `tools/import_vroid.py` 的 LOOK 里

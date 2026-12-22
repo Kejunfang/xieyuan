@@ -4,7 +4,7 @@ extends RefCounted
 
 const Cast := preload("res://scripts/cast.gd")
 
-const PLAYABLE_DAYS := 7      # 第一阶段只做倒数第 30 天到第 24 天
+const PLAYABLE_DAYS := 30     # 倒数第 30 天到第 1 天
 const RANDOM_CHANCE := 0.3    # 每个时段开始时撞上偶发事件的概率
 const ONCE_TYPES := ["固定", "同行", "偶发", "短信", "邀约"]  # 发生过就不再发生；闲聊、日常同行可以重复
 
@@ -54,8 +54,9 @@ func default_place() -> String:
 	return ["bedroom", "mall", "bedroom"][state.slot]
 
 
+# 剧本里写 [标记 结局] 就是播完结局了
 func is_last_day_over() -> bool:
-	return state.day >= PLAYABLE_DAYS
+	return state.day >= PLAYABLE_DAYS or state.has_flag("结局")
 
 
 # ---------- 事件条件 ----------
@@ -93,9 +94,9 @@ func _of_type(t: String) -> Array:
 	return story.events.filter(func(e): return e.type == t)
 
 
-# 一进时段就自动播的固定剧情
+# 一进时段就自动播的固定剧情。学校关门了也照样播（彩排夜、毕业晚会在晚上）
 func autos() -> Array:
-	return _of_type("固定").filter(func(e): return available(e) and (e.map == "" or place_open(e.map)))
+	return _of_type("固定").filter(func(e): return available(e))
 
 
 func randoms() -> Array:

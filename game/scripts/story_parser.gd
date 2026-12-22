@@ -336,7 +336,7 @@ func _fx(inner: String, n: int) -> Dictionary:
 				_err(n, "写成 [备注 小满 内容]")
 				return {}
 			var who := Cast.person_id(w[1])
-			if not Cast.PEOPLE.has(who):
+			if not Cast.PEOPLE.has(who) and who != "me":   # 我：通讯录里自己那一栏（真结局才写）
 				_err(n, "不认识的人：" + w[1])
 			return {"op": "note", "who": who, "text": " ".join(w.slice(2))}
 	return {}

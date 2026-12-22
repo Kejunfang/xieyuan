@@ -173,7 +173,7 @@ func _check_invite(story, m: Dictionary) -> void:
 
 
 # 每个过场指令需要几个参数（第一个总是人，路人/音乐/等待 除外）
-const CMDS := {"镜头": 1, "等待": 0, "音乐": 0, "黑屏": 0, "亮屏": 0, "路人": 1, "全景": 0,
+const CMDS := {"镜头": 1, "等待": 0, "音乐": 0, "黑屏": 0, "亮屏": 0, "路人": 1, "全景": 0, "操控": 2, "藏": 1,
 	"站": 2, "走": 2, "跑": 2, "看": 2, "动作": 2, "特写": 1, "背影": 1, "双人": 2, "过肩": 1,
 	"拿": 2, "表情": 2, "烟花": 1}
 
@@ -233,6 +233,13 @@ func _walk_through(ev: Dictionary, cmds: Array, node: Node3D) -> void:
 				seat[c.args[0]] = at.get(c.args[0])
 			else:
 				seat.erase(c.args[0])
+		if c.name == "操控":
+			_ok(Cast.person_id(c.args[0]) != "me", "%s 操控的是别人，不用写我" % where)
+			_ok(marks.has(c.args[1]), "%s 这张地图里没有位置 %s" % [where, c.args[1]])
+			_ok(at.has(c.args[0]), "%s 操控之前要先用 > 站 说明 %s 在哪" % [where, c.args[0]])
+			if marks.has(c.args[1]):
+				at[c.args[0]] = marks[c.args[1]]
+			continue
 		if c.name in ["站", "走", "跑", "看"]:
 			for i in range(1, c.args.size()):
 				var place: String = c.args[i]
@@ -291,9 +298,19 @@ func _bots(story, runs: int) -> void:
 			guard += 1
 			state.loc = world.default_place()
 			var autos: Array = world.autos()
-			for ev in autos:
-				await world.run(ev, bot)
-			if autos.is_empty() and state.left() < 30 and world.rng.randf() < World.RANDOM_CHANCE:
+			var played := 0
+			while not autos.is_empty():   # 一个接一个，前一个播完后一个才满足"之后"
+				await world.run(autos[0], bot)
+				played += 1
+				if state.has_flag("结束时段") or world.is_last_day_over():
+					break
+				autos = world.autos()
+			if world.is_last_day_over():
+				break
+			# 剧本写了 [标记 结束时段]：这个时段到此为止（比如彩排夜、转折点）
+			var slot_over: bool = state.has_flag("结束时段")
+			state.flags.erase("结束时段")
+			if played == 0 and state.left() < 30 and world.rng.randf() < World.RANDOM_CHANCE:
 				var pool: Array = world.randoms()
 				if not pool.is_empty():
 					await world.run(pool[world.rng.randi_range(0, pool.size() - 1)], bot)
@@ -303,13 +320,13 @@ func _bots(story, runs: int) -> void:
 				else:
 					world.receive_messages(ev, bot)
 			# 答应了的约：到时间直接去，这个时段就用掉了
-			var date = world.date_due()
+			var date = null if slot_over else world.date_due()
 			if date:
 				events_seen[date.id] = true
 				await world.run(date, bot)
 			# 随便逛几下：去个地方，和在场的某人聊天，有时一起度过
 			var spent := false
-			for step in (0 if date else 4):
+			for step in (0 if date or slot_over else 4):
 				var places: Array = world.open_places()
 				state.loc = places[world.rng.randi_range(0, places.size() - 1)]
 				var here: Array = world.placement().get(state.loc, [])
@@ -351,7 +368,7 @@ func _bots(story, runs: int) -> void:
 		if JSON.stringify(copy.to_dict()) != JSON.stringify(state.to_dict()):
 			_ok(false, "第 %d 遍：存档读档前后不一致\n  %s\n  %s" % [r, JSON.stringify(state.to_dict()), JSON.stringify(copy.to_dict())])
 			break
-	_ok(finished == runs, "只有 %d/%d 遍走到了第一周结束" % [finished, runs])
+	_ok(finished == runs, "只有 %d/%d 遍走到了结局" % [finished, runs])
 	var never := []
 	for ev in story.events:
 		if ev.type in ["同行", "邀约"] and not events_seen.has(ev.id):

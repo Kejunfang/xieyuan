@@ -424,6 +424,12 @@ func set_action(label: String, target_name: String) -> void:
 		_act_hint.text = "空格  %s%s" % [label, ("：" + target_name) if target_name != "" else ""]
 
 
+# 转折点那一段玩家操控别人走：过场的黑边不收（HUD 藏着），摇杆暂时挪到 HUD 外面
+func pilot_controls(on: bool) -> void:
+	_stick_base.reparent(_root if on else _hud, false)
+	set_controls_visible(on)
+
+
 func set_controls_visible(on: bool) -> void:
 	_stick_base.visible = on and DisplayServer.is_touchscreen_available()
 	if not on:
@@ -1237,10 +1243,14 @@ func _phone_contacts() -> void:
 			var l := _label("· " + n, 17, INK)
 			l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			v.add_child(l)
-	# 你自己的那一栏：一直是空的
+	# 你自己的那一栏：一直是空的（只有真结局会写上一行）
 	var me := _card_box("我", "me")
 	for k in ["生日：", "喜欢的东西：", "想去的地方：", "备注："]:
 		me.add_child(_label(k, 17, INK_DIM))
+	for n in _ph_state.notes.get("me", []):
+		var l := _label("· " + n, 17, INK)
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		me.add_child(l)
 
 
 # 圆角头像。群和没有模型的人用一个色块加第一个字
