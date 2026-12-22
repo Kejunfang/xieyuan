@@ -46,3 +46,7 @@ key_light={
 "type": "vec3",
 "value": Vector3(0.3, 0.3, 0.3)
 }
+city_night={
+"type": "float",
+"value": 0.0
+}

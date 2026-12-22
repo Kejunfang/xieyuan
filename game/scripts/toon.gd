@@ -56,12 +56,16 @@ static func apply_character(root: Node) -> ShaderMaterial:
 	return face
 
 
-# 场景物件（KayKit 模型）换成卡通材质，描边细一点。
-static func apply_env(root: Node) -> void:
+# 场景物件（KayKit、Kenney 模型）换成卡通材质。city：Kenney 城市包的楼，晚上窗户亮灯
+static func apply_env(root: Node, city := false) -> void:
+	var p := ENV
+	if city:
+		p = ENV.duplicate()
+		p.city = true
 	for mi in _meshes(root):
 		for i in mi.mesh.get_surface_count():
 			var src: Material = mi.get_active_material(i)
-			mi.set_surface_override_material(i, _toon(src, ENV))
+			mi.set_surface_override_material(i, _toon(src, p))
 
 
 # 纯色方块用的卡通材质
@@ -145,6 +149,7 @@ static func _make(color: Color, tex: Texture2D, p: Dictionary) -> ShaderMaterial
 	m.set_shader_parameter("rim", p.rim)
 	m.set_shader_parameter("spec", p.get("spec", 0.0))
 	m.set_shader_parameter("receive_shadow", p.get("rs", 1.0))
+	m.set_shader_parameter("city", p.get("city", false))
 	if p.ow > 0:
 		m.next_pass = _outline(color, p.ow, p.od)
 	return m

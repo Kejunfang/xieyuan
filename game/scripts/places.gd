@@ -4,7 +4,8 @@
 # props 里每一项是一个东西，k 是种类：
 #   box      方块            box: Vector3(宽, 高, 深)  c: 颜色  y: 离地高度  r: 绕竖轴转几度
 #   m        现成模型        m: assets/models/kaykit/ 下的路径，或 kenney/名字（assets/models/kenney/，默认放大 2 倍）
-#                            s: 缩放  r: 转角
+#                            城市包是 kenney/commercial/、roads/、industrial/ 下的（默认放大 9 倍，正面朝南）
+#                            s: 缩放  r: 转角  wall: true 挡镜头（楼）  shadow: false 不投影（远处的楼）
 #   desk     课桌+椅子       r: 朝向（0 = 人面朝北坐）  chair: false 不要椅子
 #   shelf    书架            w h d：宽高深  r: 0 = 书朝南
 #   table    长桌            w d h  c
@@ -30,6 +31,7 @@
 extends RefCounted
 
 const KENNEY_SCALE := 2.0   # Kenney 家具大约是真实尺寸的一半
+const CITY_SCALE := 9.0     # Kenney 城市包：一格约 9 米，一层楼约 3.6 米
 const WOOD := Color("#b98a5a")
 const NAVY := Color("#2b3356")
 
@@ -43,6 +45,28 @@ static func desks(xs: Array, zs: Array, special := {}) -> Array:
 			if special.has(key):
 				d.merge(special[key], true)
 			out.append(d)
+	return out
+
+
+# 现成模型放大几倍
+static func model_scale(p: Dictionary):
+	if p.has("s"):
+		return p.s
+	if p.m.begins_with("kenney/"):
+		return CITY_SCALE if p.m.count("/") > 1 else KENNEY_SCALE
+	return 1.0
+
+
+# 一排远处的楼（天台往下看的城区）：在 z 这一行从 x0 摆到 x1，楼型、间距、朝向随机，固定种子每次都一样
+static func town(z: float, x0: float, x1: float, y: float, models: Array, scale: float, seed: int) -> Array:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed
+	var out := []
+	var x := x0 + rng.randf_range(0, 8)
+	while x < x1:
+		out.append({"k": "m", "m": "kenney/commercial/" + models[rng.randi() % models.size()], "x": x, "z": z + rng.randf_range(-2.5, 2.5),
+			"y": y, "s": scale, "r": 90 * rng.randi_range(0, 3), "solid": false, "shadow": false})
+		x += rng.randf_range(15, 23) * scale / 9.0
 	return out
 
 
@@ -107,7 +131,7 @@ static func footprint(p: Dictionary, size: Vector2) -> Rect2:
 			var b: Vector2 = p.b
 			return Rect2(a, Vector2.ZERO).expand(b).grow(0.06)
 		"m":
-			var sc = p.get("s", KENNEY_SCALE if p.m.begins_with("kenney/") else 1.0)
+			var sc = model_scale(p)
 			var k: float = sc.x if sc is Vector3 else sc
 			var e: float = p.get("fp", 0.9 * k)
 			return Rect2(x - e / 2, z - e / 2, e, e)
@@ -162,6 +186,15 @@ static var PLACES := {
 			{"k": "door", "wall": "e", "at": 7.6, "to": "corridor", "label": "走廊"},
 			{"k": "door", "wall": "e", "at": 1.4, "to": "corridor", "label": "走廊"},
 			{"k": "box", "box": Vector3(0.5, 0.3, 0.5), "x": 9.6, "z": 4.4, "y": 2.3, "c": Color("#f1f3f5"), "solid": false},
+			# 讲台上的电脑、黑板两边的音箱、前门边的饮水机、后门边的垃圾桶，教室后面角落里装旧卷子的纸箱
+			{"k": "m", "m": "kenney/computerScreen", "x": 5.3, "z": 1.0, "y": 1.2, "s": 1.4, "r": 180, "solid": false},
+			{"k": "m", "m": "kenney/speakerSmall", "x": 2.4, "z": 0.12, "y": 2.25, "s": 1.6, "solid": false},
+			{"k": "m", "m": "kenney/speakerSmall", "x": 7.6, "z": 0.12, "y": 2.25, "s": 1.6, "solid": false},
+			{"k": "box", "box": Vector3(0.34, 0.95, 0.34), "x": 9.7, "z": 3.2, "c": Color("#eef1f3")},
+			{"k": "box", "box": Vector3(0.26, 0.42, 0.26), "x": 9.7, "z": 3.2, "y": 0.95, "c": Color("#9fcbe6"), "solid": false},
+			{"k": "m", "m": "kenney/trashcan", "x": 9.6, "z": 6.3, "s": 1.4},
+			{"k": "m", "m": "kenney/cardboardBoxOpen", "x": 0.55, "z": 8.2, "s": 1.6},
+			{"k": "m", "m": "kenney/cardboardBoxClosed", "x": 0.5, "z": 7.55, "s": 1.4, "r": 15},
 		]),
 		"extras": [
 			{"m": "student_m", "x": 3.3, "z": 3.45, "r": 180, "sit": true},
@@ -209,6 +242,11 @@ static var PLACES := {
 			{"k": "decor", "d": "paper", "x": 9.6, "y": 1.65, "z": 0.01, "w": 0.5, "h": 0.7, "c": Color("#eaf1f6"), "text": "毕业晚会"},
 			{"k": "decor", "d": "paper", "x": 19.8, "y": 1.65, "z": 0.01, "w": 0.5, "h": 0.7, "c": Color("#fbf1e4"), "text": "三模考场"},
 			{"k": "pot", "x": 21.5, "z": 0.45, "s": 0.8},
+			# 两个垃圾桶、墙上的消防栓箱、窗边一盆绿植
+			{"k": "m", "m": "kenney/trashcan", "x": 9.45, "z": 4.3, "s": 1.5},
+			{"k": "m", "m": "kenney/trashcan", "x": 10.05, "z": 4.3, "s": 1.5},
+			{"k": "box", "box": Vector3(0.75, 0.95, 0.16), "x": 19.0, "z": 0.08, "y": 0.45, "c": Color("#c8433a"), "text": "消防"},
+			{"k": "m", "m": "kenney/pottedPlant", "x": 5.25, "z": 4.25},
 		],
 		"extras": [
 			{"m": "student_f", "x": 13.0, "z": 3.6, "r": 150},
@@ -253,6 +291,11 @@ static var PLACES := {
 			{"k": "m", "m": "kenney/trashcan", "x": 6.6, "z": 11.5, "s": 1.6},
 			{"k": "table", "x": 9.8, "z": 11.4, "w": 1.0, "d": 0.5, "h": 0.9, "c": Color("#cdd4d9")},
 			{"k": "box", "box": Vector3(0.45, 0.14, 0.34), "x": 9.6, "z": 11.4, "y": 0.9, "c": Color("#e0934f"), "solid": false},
+			# 门上的挂钟、两个吊扇、门口另一边的垃圾桶
+			{"k": "decor", "d": "clock", "x": 8.0, "y": 2.95, "z": 11.97, "r": 180},
+			{"k": "decor", "d": "fan", "x": 8.0, "y": 3.15, "z": 4.0},
+			{"k": "decor", "d": "fan", "x": 8.0, "y": 3.15, "z": 8.6},
+			{"k": "m", "m": "kenney/trashcan", "x": 11.2, "z": 11.5, "s": 1.6},
 		],
 		"extras": [
 			{"m": "student_m", "x": 3.2, "z": 3.3, "r": 0, "sit": true},
@@ -296,6 +339,17 @@ static var PLACES := {
 			{"k": "box", "box": Vector3(1.0, 0.26, 0.04), "x": 6.2, "z": 0.44, "y": 2.42, "c": Color("#4f7f8f"), "solid": false, "text": "历史"},
 			{"k": "box", "box": Vector3(1.0, 0.26, 0.04), "x": 10.0, "z": 0.44, "y": 2.42, "c": Color("#4f7f8f"), "solid": false, "text": "科学"},
 			{"k": "box", "box": Vector3(1.0, 0.26, 0.04), "x": 13.8, "z": 0.44, "y": 2.42, "c": Color("#4f7f8f"), "solid": false, "text": "艺术"},
+			# 桌上的台灯和书，借书台后面的椅子，门边的还书车，墙上的"保持安静"
+			{"k": "m", "m": "kenney/lampRoundTable", "x": 5.1, "z": 6.8, "y": 0.75, "s": 1.4, "solid": false},
+			{"k": "m", "m": "kenney/lampRoundTable", "x": 9.5, "z": 6.8, "y": 0.75, "s": 1.4, "solid": false},
+			{"k": "m", "m": "kenney/lampRoundTable", "x": 5.1, "z": 9.2, "y": 0.75, "s": 1.4, "solid": false},
+			{"k": "m", "m": "kenney/books", "x": 3.3, "z": 7.1, "y": 0.75, "s": 1.6, "r": 20, "solid": false},
+			{"k": "m", "m": "kenney/books", "x": 7.6, "z": 6.9, "y": 0.75, "s": 1.6, "r": -10, "solid": false},
+			{"k": "m", "m": "kenney/chairDesk", "x": 13.6, "z": 11.45, "r": 180},
+			{"k": "table", "x": 11.0, "z": 11.3, "w": 1.0, "d": 0.5, "h": 0.8, "c": Color("#c9a273")},
+			{"k": "m", "m": "kenney/books", "x": 10.8, "z": 11.3, "y": 0.8, "s": 1.8, "solid": false},
+			{"k": "m", "m": "kenney/books", "x": 11.25, "z": 11.3, "y": 0.8, "s": 1.8, "r": 90, "solid": false},
+			{"k": "decor", "d": "paper", "x": 4.0, "y": 1.8, "z": 11.99, "r": 180, "w": 0.8, "h": 0.4, "c": Color("#fbfaf5"), "text": "保持安静"},
 		],
 		"extras": [
 			{"m": "student_f", "x": 3.4, "z": 6.35, "r": 0, "sit": true},
@@ -359,6 +413,14 @@ static var PLACES := {
 			{"k": "fence", "a": Vector2(0, 0), "b": Vector2(0, 28), "h": 2.2},
 			{"k": "fence", "a": Vector2(40, 0), "b": Vector2(40, 28), "h": 2.2},
 			{"k": "fence", "a": Vector2(0, 28), "b": Vector2(40, 28), "h": 2.2},
+			# 围墙外面的居民楼：南边一排，东西两边各两栋，正面都朝着操场
+			{"k": "m", "m": "kenney/commercial/building-l", "x": 4, "z": 45, "r": 180, "solid": false, "shadow": false},
+			{"k": "m", "m": "kenney/commercial/building-j", "x": 21, "z": 44, "r": 180, "solid": false, "shadow": false},
+			{"k": "m", "m": "kenney/commercial/building-h", "x": 36, "z": 43, "r": 180, "solid": false, "shadow": false},
+			{"k": "m", "m": "kenney/commercial/building-k", "x": 57, "z": 7, "r": -90, "solid": false, "shadow": false},
+			{"k": "m", "m": "kenney/commercial/building-g", "x": 55, "z": 24, "r": -90, "solid": false, "shadow": false},
+			{"k": "m", "m": "kenney/commercial/building-n", "x": -19, "z": 6, "r": 90, "solid": false, "shadow": false},
+			{"k": "m", "m": "kenney/commercial/building-b", "x": -15, "z": 25, "r": 90, "solid": false, "shadow": false},
 		],
 	},
 	"rooftop": {
@@ -371,7 +433,7 @@ static var PLACES := {
 			"海": Vector3(8.3, 0, 40),
 			"楼梯口": Vector3(2.6, 0, 4.3), "长椅左": Vector3(7.3, 0, 8.0), "长椅中": Vector3(8.0, 0, 8.0), "长椅右": Vector3(8.7, 0, 8.0), "长椅前": Vector3(8.0, 0, 9.6),
 		},
-		"props": [
+		"props": _flat([
 			{"k": "box", "box": Vector3(3.2, 2.8, 3.0), "x": 2.6, "z": 1.6, "c": Color("#f0ece2")},
 			{"k": "box", "box": Vector3(3.4, 0.15, 3.2), "x": 2.6, "z": 1.6, "y": 2.8, "c": Color("#d5d2ca")},
 			{"k": "door", "wall": "box", "x": 2.6, "z": 3.12, "to": "corridor", "label": "楼梯"},
@@ -388,44 +450,36 @@ static var PLACES := {
 			{"k": "box", "box": Vector3(0.1, 0.1, 6.0), "x": 14.8, "z": 7.0, "y": 0.08, "c": Color("#b9c2ca"), "solid": false},
 			{"k": "box", "box": Vector3(0.1, 0.1, 6.0), "x": 14.6, "z": 7.0, "y": 0.08, "c": Color("#b9c2ca"), "solid": false},
 			{"k": "bench", "x": 8.0, "z": 8.0, "w": 2.2, "id": "bench", "label": "长椅"},
-			{"k": "building", "x": -16, "z": -8, "w": 14, "d": 12, "h": 30, "y": -14, "c": Color("#dfe5ea")},
-			{"k": "building", "x": 34, "z": -4, "w": 12, "d": 14, "h": 26, "y": -14, "c": Color("#f2ede4")},
-			{"k": "building", "x": 8, "z": -26, "w": 20, "d": 10, "h": 22, "y": -14, "c": Color("#e8dfd2")},
-			{"k": "building", "x": -24, "z": 18, "w": 10, "d": 10, "h": 12, "y": -14, "c": Color("#e6e9e2")},
-			{"k": "building", "x": 40, "z": 20, "w": 12, "d": 10, "h": 10, "y": -14, "c": Color("#ece2e2")},
-			# 楼下的城区：从天台往南看，一直铺到海边
-			{"k": "building", "x": -71, "z": 42, "w": 10, "d": 11, "h": 7.0, "y": -14, "c": Color("#efe8dc")},
-			{"k": "building", "x": -47, "z": 39, "w": 9, "d": 11, "h": 8.0, "y": -14, "c": Color("#dfe5ea")},
-			{"k": "building", "x": -22, "z": 41, "w": 14, "d": 10, "h": 5.0, "y": -14, "c": Color("#f2ede4")},
-			{"k": "building", "x": 8, "z": 41, "w": 9, "d": 10, "h": 6.5, "y": -14, "c": Color("#e8dfd2")},
-			{"k": "building", "x": 32, "z": 42, "w": 13, "d": 10, "h": 4.0, "y": -14, "c": Color("#e6e9e2")},
-			{"k": "building", "x": 61, "z": 48, "w": 15, "d": 12, "h": 5.0, "y": -14, "c": Color("#ece2e2")},
-			{"k": "building", "x": 85, "z": 45, "w": 13, "d": 8, "h": 8.0, "y": -14, "c": Color("#efe8dc")},
-			{"k": "building", "x": -74, "z": 64, "w": 13, "d": 12, "h": 5.0, "y": -14, "c": Color("#dfe5ea")},
-			{"k": "building", "x": -44, "z": 69, "w": 13, "d": 11, "h": 7.0, "y": -14, "c": Color("#f2ede4")},
-			{"k": "building", "x": -23, "z": 64, "w": 13, "d": 8, "h": 4.0, "y": -14, "c": Color("#e8dfd2")},
-			{"k": "building", "x": 5, "z": 70, "w": 13, "d": 12, "h": 8.0, "y": -14, "c": Color("#e6e9e2")},
-			{"k": "building", "x": 29, "z": 71, "w": 14, "d": 9, "h": 9.5, "y": -14, "c": Color("#ece2e2")},
-			{"k": "building", "x": 47, "z": 66, "w": 12, "d": 11, "h": 6.5, "y": -14, "c": Color("#efe8dc")},
-			{"k": "building", "x": 75, "z": 66, "w": 14, "d": 12, "h": 5.0, "y": -14, "c": Color("#dfe5ea")},
-			{"k": "building", "x": -73, "z": 86, "w": 12, "d": 10, "h": 8.0, "y": -14, "c": Color("#f2ede4")},
-			{"k": "building", "x": -49, "z": 87, "w": 14, "d": 9, "h": 6.5, "y": -14, "c": Color("#e8dfd2")},
-			{"k": "building", "x": -30, "z": 86, "w": 14, "d": 8, "h": 6.5, "y": -14, "c": Color("#e6e9e2")},
-			{"k": "building", "x": -3, "z": 86, "w": 14, "d": 10, "h": 6.5, "y": -14, "c": Color("#ece2e2")},
-			{"k": "building", "x": 20, "z": 95, "w": 10, "d": 10, "h": 8.0, "y": -14, "c": Color("#efe8dc")},
-			{"k": "building", "x": 43, "z": 90, "w": 11, "d": 10, "h": 7.0, "y": -14, "c": Color("#dfe5ea")},
-			{"k": "building", "x": 60, "z": 91, "w": 9, "d": 10, "h": 4.0, "y": -14, "c": Color("#f2ede4")},
-			{"k": "building", "x": 82, "z": 91, "w": 14, "d": 10, "h": 8.0, "y": -14, "c": Color("#e8dfd2")},
-			{"k": "building", "x": -67, "z": 119, "w": 15, "d": 9, "h": 4.0, "y": -14, "c": Color("#e6e9e2")},
-			{"k": "building", "x": -54, "z": 116, "w": 11, "d": 12, "h": 9.5, "y": -14, "c": Color("#ece2e2")},
-			{"k": "building", "x": -34, "z": 124, "w": 16, "d": 12, "h": 5.0, "y": -14, "c": Color("#efe8dc")},
-			{"k": "building", "x": -14, "z": 117, "w": 13, "d": 11, "h": 9.5, "y": -14, "c": Color("#dfe5ea")},
-			{"k": "building", "x": 13, "z": 119, "w": 12, "d": 11, "h": 7.0, "y": -14, "c": Color("#f2ede4")},
-			{"k": "building", "x": 26, "z": 119, "w": 15, "d": 11, "h": 5.0, "y": -14, "c": Color("#e8dfd2")},
-			{"k": "building", "x": 52, "z": 119, "w": 16, "d": 9, "h": 4.0, "y": -14, "c": Color("#e6e9e2")},
-			{"k": "building", "x": 70, "z": 120, "w": 12, "d": 12, "h": 5.0, "y": -14, "c": Color("#ece2e2")},
-			{"k": "building", "x": 92, "z": 120, "w": 11, "d": 10, "h": 4.0, "y": -14, "c": Color("#efe8dc")},
-		],
+			# 学校周围几栋高楼（不在往南看海的方向上）
+			{"k": "m", "m": "kenney/commercial/building-m", "x": -16, "z": -8, "y": -14, "solid": false, "shadow": false},
+			{"k": "m", "m": "kenney/commercial/building-skyscraper-a", "x": 34, "z": -4, "y": -14, "r": 90, "solid": false, "shadow": false},
+			{"k": "m", "m": "kenney/commercial/building-n", "x": 8, "z": -26, "y": -14, "solid": false, "shadow": false},
+			{"k": "m", "m": "kenney/commercial/building-i", "x": -24, "z": 18, "y": -14, "r": 90, "solid": false, "shadow": false},
+			{"k": "m", "m": "kenney/commercial/building-a", "x": 40, "z": 20, "y": -14, "r": -90, "solid": false, "shadow": false},
+			# 楼下的城区：从天台往南看，一直铺到海边。越远越矮，不能挡住天边那条海
+			town(42.0, -78, 96, -14, ["building-a", "building-b", "building-c", "building-d", "building-e", "building-h"], 9.0, 1),
+			town(66.0, -82, 96, -14, ["building-c", "building-e", "building-k"], 8.0, 2),
+			town(90.0, -78, 96, -14, ["building-c", "building-e"], 7.5, 3),
+			town(118.0, -86, 100, -14, ["building-c", "building-e", "low-detail-building-wide-a", "low-detail-building-wide-b"], 5.5, 4),
+			town(146.0, -90, 104, -14, ["low-detail-building-n", "low-detail-building-wide-a", "building-e"], 4.0, 5),
+			# 城区中间的马路
+			{"k": "box", "box": Vector3(220, 0.02, 7), "x": 8, "z": 54, "y": -13.99, "c": Color("#8a8c90"), "solid": false},
+			{"k": "box", "box": Vector3(220, 0.02, 7), "x": 8, "z": 78, "y": -13.99, "c": Color("#8a8c90"), "solid": false},
+			{"k": "box", "box": Vector3(220, 0.02, 6), "x": 8, "z": 104, "y": -13.99, "c": Color("#8a8c90"), "solid": false},
+			{"k": "box", "box": Vector3(220, 0.02, 6), "x": 8, "z": 132, "y": -13.99, "c": Color("#8a8c90"), "solid": false},
+			# 海边的码头：仓库、油罐、集装箱、烟囱
+			{"k": "m", "m": "kenney/industrial/building-p", "x": -46, "z": 172, "y": -14, "s": 6.0, "solid": false, "shadow": false},
+			{"k": "m", "m": "kenney/industrial/building-s", "x": -24, "z": 176, "y": -14, "s": 6.0, "r": 180, "solid": false, "shadow": false},
+			{"k": "m", "m": "kenney/industrial/building-k", "x": 52, "z": 174, "y": -14, "s": 6.0, "solid": false, "shadow": false},
+			{"k": "m", "m": "kenney/industrial/detail-tank-large", "x": 30, "z": 170, "y": -14, "s": 4.0, "solid": false, "shadow": false},
+			{"k": "m", "m": "kenney/industrial/detail-tank-large", "x": 38, "z": 178, "y": -14, "s": 4.0, "solid": false, "shadow": false},
+			{"k": "m", "m": "kenney/industrial/chimney-medium", "x": 62, "z": 182, "y": -14, "s": 5.0, "solid": false, "shadow": false},
+			{"k": "m", "m": "kenney/industrial/shipping-container-a", "x": -4, "z": 186, "y": -14, "s": 2.2, "r": 90, "solid": false, "shadow": false},
+			{"k": "m", "m": "kenney/industrial/shipping-container-b", "x": 4, "z": 186, "y": -14, "s": 2.2, "r": 90, "solid": false, "shadow": false},
+			{"k": "m", "m": "kenney/industrial/shipping-container-c", "x": 0, "z": 186, "y": -11.2, "s": 2.2, "r": 90, "solid": false, "shadow": false},
+			{"k": "m", "m": "kenney/industrial/shipping-container-c", "x": 12, "z": 190, "y": -14, "s": 2.2, "r": 90, "solid": false, "shadow": false},
+			{"k": "m", "m": "kenney/industrial/shipping-container-a", "x": 18, "z": 184, "y": -14, "s": 2.2, "solid": false, "shadow": false},
+		]),
 	},
 	"road": {
 		"size": Vector2(40, 12), "outdoor": true, "wide_south": true, "floor": Color("#c9c5bf"), "floor_tex": "paving",
@@ -446,13 +500,25 @@ static var PLACES := {
 			{"k": "box", "box": Vector3(1.6, 0.025, 0.14), "x": 28, "z": 6.2, "c": Color("#e8e4da"), "solid": false},
 			{"k": "box", "box": Vector3(1.6, 0.025, 0.14), "x": 34, "z": 6.2, "c": Color("#e8e4da"), "solid": false},
 			{"k": "box", "box": Vector3(4.0, 0.025, 5.4), "x": 22, "z": 6.2, "c": Color("#70747c"), "solid": false, "stripes": true},
-			{"k": "building", "x": 6, "z": -4, "w": 10, "d": 8, "h": 9, "c": Color("#f0e4d2"), "ground": "shops"},
-			{"k": "building", "x": 13.5, "z": -4, "w": 5, "d": 8, "h": 12, "c": Color("#dfe3ea"), "ground": "shops"},
+			# 路北：一排老居民楼，底层是店面，中间夹着便利店。楼的正面贴着 z=0
+			{"k": "m", "m": "kenney/commercial/building-c", "x": -4.6, "z": -4.95, "wall": true},
+			{"k": "m", "m": "kenney/commercial/building-h", "x": 3.9, "z": -4.6, "wall": true},
+			{"k": "m", "m": "kenney/commercial/building-g", "x": 12.6, "z": -4.2, "wall": true},
 			{"k": "building", "x": 22, "z": -4, "w": 10, "d": 8, "h": 4.2, "c": Color("#f7f6f1"), "id": "store", "label": "便利店", "text": "便利店", "sign": Color("#3f9a86")},
-			{"k": "building", "x": 32, "z": -4, "w": 8, "d": 8, "h": 10, "c": Color("#eadccb"), "ground": "shops"},
-			{"k": "building", "x": 38.5, "z": -4, "w": 5, "d": 8, "h": 7, "c": Color("#e9e6de"), "ground": "shops"},
-			{"k": "building", "x": 8, "z": 18, "w": 16, "d": 8, "h": 8, "c": Color("#ece6da"), "ground": "shops"},
-			{"k": "building", "x": 30, "z": 18, "w": 18, "d": 8, "h": 11, "c": Color("#dde2e6"), "ground": "shops"},
+			{"k": "m", "m": "kenney/commercial/building-b", "x": 31.6, "z": -4.3, "wall": true},
+			{"k": "m", "m": "kenney/commercial/building-d", "x": 40.2, "z": -4.1, "wall": true},
+			{"k": "m", "m": "kenney/commercial/building-f", "x": 48.4, "z": -4.7, "wall": true},
+			# 路南：隔着马路的另一排，正面朝北
+			{"k": "m", "m": "kenney/commercial/building-e", "x": -6.0, "z": 19.2, "r": 180, "wall": true},
+			{"k": "m", "m": "kenney/commercial/building-j", "x": 8.4, "z": 20.7, "r": 180, "wall": true},
+			{"k": "m", "m": "kenney/commercial/building-l", "x": 27.0, "z": 20.9, "r": 180, "wall": true},
+			{"k": "m", "m": "kenney/commercial/building-a", "x": 39.6, "z": 18.9, "r": 180, "wall": true},
+			{"k": "m", "m": "kenney/commercial/building-i", "x": 52.0, "z": 20.5, "r": 180, "wall": true},
+			# 斑马线两头的红绿灯，路口的路牌
+			{"k": "m", "m": "kenney/roads/traffic-light", "x": 24.7, "z": 3.15, "s": 7.0, "r": 90, "solid": false},
+			{"k": "m", "m": "kenney/roads/traffic-light", "x": 19.3, "z": 9.25, "s": 7.0, "r": -90, "solid": false},
+			{"k": "m", "m": "kenney/roads/road-sign-street", "x": 1.6, "z": 3.1, "s": 6.0, "solid": false},
+			{"k": "m", "m": "kenney/roads/road-sign-warning", "x": 34.5, "z": 9.25, "s": 6.0, "r": 180, "solid": false},
 			{"k": "bench", "x": 18.4, "z": 0.6, "w": 2.2, "c": Color("#c9a77c")},
 			{"k": "box", "box": Vector3(6.4, 1.9, 0.08), "x": 24, "z": 13.9, "y": 2.6, "c": Color("#2f5f96"), "solid": false, "glow": 0.5, "text": "坐火车，去远方"},
 			{"k": "lamp_post", "x": 9, "z": 0.6, "lamp": true}, {"k": "lamp_post", "x": 31, "z": 0.6, "lamp": true},
@@ -524,6 +590,18 @@ static var PLACES := {
 			{"k": "door", "wall": "s", "at": 12.0, "to": "road", "label": "出口"},
 			{"k": "window", "wall": "s", "at": 5.0, "w": 5.0, "h": 2.6, "y": 0.4},
 			{"k": "window", "wall": "s", "at": 19.0, "w": 5.0, "h": 2.6, "y": 0.4},
+			# 门口两边靠窗的休息区，天花板吊着毕业季的横幅
+			{"k": "m", "m": "kenney/loungeSofa", "x": 5.6, "z": 13.25, "r": 180},
+			{"k": "m", "m": "kenney/tableCoffee", "x": 5.6, "z": 12.0, "s": 1.6},
+			{"k": "m", "m": "kenney/loungeChair", "x": 17.6, "z": 13.1, "r": 180},
+			{"k": "m", "m": "kenney/loungeChair", "x": 19.4, "z": 13.1, "r": 180},
+			{"k": "m", "m": "kenney/sideTable", "x": 18.5, "z": 13.2, "s": 1.4},
+			{"k": "box", "box": Vector3(3.2, 0.9, 0.04), "x": 7.5, "z": 5.5, "y": 2.8, "c": Color("#d9534f"), "solid": false, "glow": 0.15, "text": "毕业季"},
+			{"k": "box", "box": Vector3(0.02, 1.3, 0.02), "x": 6.1, "z": 5.5, "y": 3.7, "c": Color("#9aa3ab"), "solid": false},
+			{"k": "box", "box": Vector3(0.02, 1.3, 0.02), "x": 8.9, "z": 5.5, "y": 3.7, "c": Color("#9aa3ab"), "solid": false},
+			{"k": "box", "box": Vector3(3.2, 0.9, 0.04), "x": 16.5, "z": 5.5, "y": 2.8, "c": Color("#3f6fa8"), "solid": false, "glow": 0.15, "text": "毕业快乐"},
+			{"k": "box", "box": Vector3(0.02, 1.3, 0.02), "x": 15.1, "z": 5.5, "y": 3.7, "c": Color("#9aa3ab"), "solid": false},
+			{"k": "box", "box": Vector3(0.02, 1.3, 0.02), "x": 17.9, "z": 5.5, "y": 3.7, "c": Color("#9aa3ab"), "solid": false},
 		],
 		"weekend_extras": [
 			{"m": "student_f", "x": 6.4, "z": 6.0, "r": 200},
@@ -563,6 +641,11 @@ static var PLACES := {
 			{"k": "m", "m": "kenney/coatRackStanding", "x": 4.3, "z": 4.45},
 			{"k": "decor", "d": "frame", "x": 0.0, "y": 1.55, "z": 1.0, "r": 90, "w": 0.6, "h": 0.85, "c": Color("#6f8fb3")},
 			{"k": "decor", "d": "frame", "x": 0.0, "y": 1.45, "z": 1.8, "r": 90, "w": 0.45, "h": 0.6, "c": Color("#e2a36f")},
+			# 门边的矮书架（上面一只音箱），床头柜上的台灯
+			{"k": "m", "m": "kenney/bookcaseOpenLow", "x": 1.2, "z": 4.5, "r": 180},
+			{"k": "m", "m": "kenney/books", "x": 1.05, "z": 4.5, "y": 0.42, "s": 1.6, "solid": false},
+			{"k": "m", "m": "kenney/speakerSmall", "x": 1.45, "z": 4.5, "y": 0.8, "s": 1.6, "r": 180, "solid": false},
+			{"k": "m", "m": "kenney/lampRoundTable", "x": 0.3, "z": 2.5, "y": 0.52, "s": 1.4, "solid": false},
 		],
 	},
 }

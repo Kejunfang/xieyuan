@@ -27,6 +27,9 @@ global uniform vec3 room_size;
 // 人物身上固定的一点柔光（main.gd 按时段设置颜色）：太阳照不到的室内，脸和衣服也有明暗
 global uniform vec3 key_light;
 uniform float key : hint_range(0.0, 1.0) = 0.0;
+// Kenney 城市包的楼：晚上窗户一层一层随机亮灯（main.gd 晚上把 city_night 设成 1）
+uniform bool city = false;
+global uniform float city_night;
 
 varying vec3 world_pos;
 varying vec3 world_normal;
@@ -34,6 +37,12 @@ varying vec3 world_normal;
 void vertex() {
 	world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	world_normal = normalize(mat3(MODEL_MATRIX) * NORMAL);
+}
+
+float hash13(vec3 p) {
+	p = fract(p * 0.1031);
+	p += dot(p, p.zyx + 31.32);
+	return fract((p.x + p.y) * p.z);
 }
 
 float corner(float d) {
@@ -60,9 +69,20 @@ void fragment() {
 	if (hemi > 0.0) {
 		c.rgb *= mix(1.0 - 0.16 * hemi, 1.0, world_normal.y * 0.5 + 0.5) * mix(1.0, 0.9, hemi * abs(world_normal.x)) * room_ao();
 	}
+	vec3 lamp = vec3(0.0);
+	// 贴图里窗玻璃那一格（8 列 × 4 行里的第 6 列、第 2 行）。同一栋楼、同一层、同一面一起亮
+	if (city && city_night > 0.0 && UV.x > 0.625 && UV.x < 0.75 && UV.y > 0.25 && UV.y < 0.5) {
+		vec3 o = MODEL_MATRIX[3].xyz;
+		vec3 n = world_normal;
+		float side = abs(n.x) > abs(n.z) ? sign(n.x) * 2.0 : sign(n.z);
+		float h = hash13(vec3(floor(o.x) + side * 17.0, floor(o.z), floor((world_pos.y - o.y) / 3.6)));
+		float on = step(0.42, h) * city_night;
+		c.rgb = mix(c.rgb, vec3(0.06, 0.08, 0.17), city_night);
+		lamp = mix(vec3(1.0, 0.7, 0.36), vec3(1.0, 0.88, 0.66), fract(h * 9.0)) * on * 0.9;
+	}
 	ALBEDO = c.rgb * shade.rgb;
 	float k = mix(dot(normalize(world_normal), normalize(vec3(0.5, 0.75, 0.45))), 0.6, flat_light);
-	EMISSION = c.rgb * (emission_amount + key * key_light * smoothstep(band - 0.5 - soft, band - 0.5 + soft, k));
+	EMISSION = c.rgb * (emission_amount + key * key_light * smoothstep(band - 0.5 - soft, band - 0.5 + soft, k)) + lamp;
 	ROUGHNESS = 1.0;
 	SPECULAR = 0.0;
 }

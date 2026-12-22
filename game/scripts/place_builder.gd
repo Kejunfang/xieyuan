@@ -126,17 +126,21 @@ static func build(map: String, font: Font) -> Node3D:
 					root.add_child(tl)
 			"m":
 				var node := _model(p.m)
-				var s = p.get("s", Places.KENNEY_SCALE if p.m.begins_with("kenney/") else 1.0)
+				var s = Places.model_scale(p)
+				var y: float = p.get("y", 0.0)
 				node.scale = s if s is Vector3 else Vector3.ONE * s
 				node.rotation.y = r
-				node.position = Vector3(x, p.get("y", 0.0), z)
+				node.position = Vector3(x, y, z)
 				root.add_child(node)
-				Toon.apply_env(node)
+				Toon.apply_env(node, p.m.begins_with("kenney/commercial/"))   # 城市包的楼：晚上窗户亮灯
+				if not p.get("shadow", true):
+					for mi in Toon._meshes(node):
+						mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 				var aabb := _aabb_of(node)
 				top = aabb.end.y
 				fp = Rect2(aabb.position.x, aabb.position.z, aabb.size.x, aabb.size.z)
-				if solid and p.get("y", 0.0) < 0.5:
-					_shape(props, aabb.size, aabb.get_center())
+				if solid and y < 0.5 and y > -1:
+					_shape(walls if p.get("wall", false) else props, aabb.size, aabb.get_center())
 			"desk":
 				top = 0.75
 				_desk(b, props, x, z, r, p.get("chair", true), rng)
@@ -187,11 +191,17 @@ static func build(map: String, font: Font) -> Node3D:
 				_hoop(b, props, x, z, r)
 				top = 3.2
 			"lamp_post":
-				b.box(Vector3(0.12, 4.6, 0.12), Vector3(x, 2.3, z), Color("#5a5f6a"))
-				b.box(Vector3(0.1, 0.1, 1.2), Vector3(x, 4.55, z + (0.6 if z < size.y / 2 else -0.6)), Color("#5a5f6a"))
-				b.box(Vector3(0.4, 0.12, 0.5), Vector3(x, 4.45, z + (1.1 if z < size.y / 2 else -1.1)), Color("#fff2c8"), false, 0.8)
+				# Kenney 的弯头路灯（灯杆在原点，灯头往 -z 伸 0.2 格）。灯头朝场地中间
+				var post: Node3D = load("res://assets/models/kenney/roads/light-curved.glb").instantiate()
+				var inward := 1.0 if z < size.y / 2 else -1.0
+				post.scale = Vector3.ONE * 7.0
+				post.rotation.y = PI if inward > 0 else 0.0
+				post.position = Vector3(x, 0, z)
+				root.add_child(post)
+				Toon.apply_env(post)
+				b.box(Vector3(0.3, 0.05, 0.42), Vector3(x, 4.36, z + inward * 1.22), Color("#fff2c8"), false, 0.9, false)
 				_shape(props, Vector3(0.3, 3, 0.3), Vector3(x, 1.5, z))
-				lamps.append(Vector3(x, 4.1, z + (1.1 if z < size.y / 2 else -1.1)))
+				lamps.append(Vector3(x, 4.0, z + inward * 1.22))
 		if p.get("lamp", false) and p.k != "lamp_post":
 			lamps.append(Vector3(x, top + 0.2, z))
 		if p.has("id") or p.has("to"):

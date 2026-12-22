@@ -106,7 +106,7 @@
 - 画风：卡通渲染（明暗两色、阴影带颜色、迎光一侧的亮边、细描边），参考《女神异闻录》的做法，但人物、发型、校服都是自己设计的
 - 角色：8 个人（6 个角色 + 2 个路人同学）都在 VRoid Studio 里捏，每人校服和便服各一套（在学校、上学日白天穿校服，周末和晚上回家后穿便服；便服是另存的 `tools/vroid/<名字>_casual.vrm`），再用 `tools/import_vroid.py` 变成游戏模型：统一校服（藏青背心、白衬衫、每人自己颜色的领带/领结）、表情、骨骼，加上待机/走/跑/说话/坐，以及过场用的递/招手/靠/写/低头的动画。坐姿有四种（手放腿上、手放桌上、反坐椅子、捧着东西），按每个人的腿长算，游戏按面前有什么自动选。手里拿的小东西（关东煮、奶茶、本子……）是代码拼的（`game/scripts/items.gd`），剧本里用 `> 拿` 安排
 - VRoid 原始文件在 `tools/vroid/`（`.vrm` 和 `.vroid`，太大，不提交，自己留备份）
-- 场景：九个地点按真实尺寸搭（室内有墙和天花板），浅色墙面、现代学校和街道的样子。课桌、沙发、床、店面、树、楼等几乎都用代码生成（`game/scripts/scenery.gd`、`place_builder.gd`），天空的云、星星和远处城市是着色器画的。只剩很少几件小东西用 [KayKit](https://kaylousberg.com)（Kay Lousberg）和 [Kenney](https://kenney.nl) 家具包的 CC0 素材（奶茶店的机器、卧室的衣柜和电脑、垃圾桶、盆栽……），授权文件在 `game/assets/models/kaykit/`、`game/assets/models/kenney/`。下载的原包放在根目录 `assets/`，不提交
+- 场景：九个地点按真实尺寸搭（室内有墙和天花板），浅色墙面、现代学校和街道的样子。课桌、书架、床、店面、树、教学楼用代码生成（`game/scripts/scenery.gd`、`place_builder.gd`），天空的云、星星和最远处的城市是着色器画的。街上和远处的楼、路灯、红绿灯、天台往南看到的城区和海边码头用 [Kenney](https://kenney.nl) 的城市包（Commercial / Roads / Industrial），晚上窗户按楼层随机亮灯（`toon.gdshader` 的 city）；室内的小东西（讲台电脑、台灯、沙发、垃圾桶、纸箱……）用 Kenney 家具包，还有几件 [KayKit](https://kaylousberg.com)（Kay Lousberg）。都是 CC0，授权文件在 `game/assets/models/kaykit/`、`game/assets/models/kenney/`。下载的原包放在根目录 `assets/`，不提交，只把用到的模型复制进 `game/assets/models/`。Quaternius 的家具包是深红木色的老式家具，和画风不搭，没有用
 - 界面：白纸、藏青、批改红三种颜色，直角和斜切，像试卷和撕历。左上角是撕历，现在的时段用红笔圈起来；标题、时段横幅、地图、手机、引导都是同一套（颜色在 `game/scripts/ui.gd` 开头）
 - 字体：思源黑体（Noto Sans SC，OFL 授权），裁剪成常用字以减小网页版体积（`tools/subset_font.py`）
 - 音乐是自己用 AI 生成的 20 首（清单和 prompt 见 `docs/ideas/bgm.md`）。原文件放根目录 `assets/music/`（不提交），用 `python3 tools/prepare_music.py` 统一音量、接好循环、压小，输出到 `game/assets/music/`

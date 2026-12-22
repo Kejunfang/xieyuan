@@ -696,6 +696,7 @@ func _apply_time() -> void:
 	PlaceBuilder.glass.set_shader_parameter("albedo", pal[5])
 	PlaceBuilder.glass.set_shader_parameter("sky_top", pal[4])
 	PlaceBuilder.glass.set_shader_parameter("night", 1.0 if state.slot == 2 else 0.0)
+	RenderingServer.global_shader_parameter_set("city_night", 1.0 if state.slot == 2 else 0.0)
 	if outdoor:
 		env.background_mode = Environment.BG_SKY
 		env.fog_enabled = true
