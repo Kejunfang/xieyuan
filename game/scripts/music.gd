@@ -1,11 +1,13 @@
 # 背景音乐：两条轨交叉淡入淡出。
-# 曲子放在 assets/music/，文件名就是曲名（.ogg / .mp3 / .wav 都行）。想换音乐，放一个同名文件进去就好：
-# .mp3 和 .wav 优先于自带的占位 .ogg，不用删旧文件。
-#   title 标题   day 白天学校   dusk 放学后   night 晚上   mall 商场   quiet 安静的场景
+# 曲子放在 assets/music/，文件名就是曲名（.mp3 / .wav / .ogg 都行，同名的按这个顺序挑）。
+# 每首用在哪见 docs/ideas/bgm.md。新生成的曲子先用 tools/prepare_music.py 处理（统一音量、首尾接好）再放进来。
+#   title 标题   day 白天学校   dusk 放学后   night 晚上   mall 商场   room 周末在家   after 晚会以后的早上
+#   剧本里 > 音乐 名字 换的：quiet exam game rehearsal gala turn fireworks sea rain uneasy graduation ending ending_alone
 extends Node
 
 const VOLUME_DB := -10.0
 const FADE := 1.2
+const ONCE := ["turn", "ending"]   # 只放一遍的（转折、片尾），其余都循环
 
 var current := ""
 var _a: AudioStreamPlayer
@@ -25,11 +27,12 @@ func _find(name: String) -> AudioStream:
 		var p := "res://assets/music/%s.%s" % [name, ext]
 		if ResourceLoader.exists(p):
 			var s: AudioStream = load(p)
+			var loop: bool = name not in ONCE
 			if s is AudioStreamWAV:
-				s.loop_mode = AudioStreamWAV.LOOP_FORWARD
+				s.loop_mode = AudioStreamWAV.LOOP_FORWARD if loop else AudioStreamWAV.LOOP_DISABLED
 				s.loop_end = int(s.get_length() * s.mix_rate)
 			elif "loop" in s:
-				s.loop = true
+				s.loop = loop
 			return s
 	return null
 

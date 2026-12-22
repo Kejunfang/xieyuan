@@ -31,3 +31,6 @@ tools/vroid/*.vroid
 
 # 下载的素材原包（不能转发）。用到的模型复制进 game/assets/models/，连同授权文件
 /assets/models/
+
+# 生成的背景音乐原文件（很大）。用 tools/prepare_music.py 处理后放进 game/assets/music/
+/assets/music/

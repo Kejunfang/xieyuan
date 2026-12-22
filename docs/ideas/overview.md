@@ -109,7 +109,7 @@
 - 场景：九个地点按真实尺寸搭（室内有墙和天花板），浅色墙面、现代学校和街道的样子。课桌、沙发、床、店面、树、楼等几乎都用代码生成（`game/scripts/scenery.gd`、`place_builder.gd`），天空的云、星星和远处城市是着色器画的。只剩很少几件小东西用 [KayKit](https://kaylousberg.com)（Kay Lousberg）和 [Kenney](https://kenney.nl) 家具包的 CC0 素材（奶茶店的机器、卧室的衣柜和电脑、垃圾桶、盆栽……），授权文件在 `game/assets/models/kaykit/`、`game/assets/models/kenney/`。下载的原包放在根目录 `assets/`，不提交
 - 界面：白纸、藏青、批改红三种颜色，直角和斜切，像试卷和撕历。左上角是撕历，现在的时段用红笔圈起来；标题、时段横幅、地图、手机、引导都是同一套（颜色在 `game/scripts/ui.gd` 开头）
 - 字体：思源黑体（Noto Sans SC，OFL 授权），裁剪成常用字以减小网页版体积（`tools/subset_font.py`）
-- 音乐暂时是程序合成的占位曲（`tools/make_music.py`）。替换方法：把同名文件（title / day / dusk / night / mall / quiet）放进 `game/assets/music/`
+- 音乐是自己用 AI 生成的 20 首（清单和 prompt 见 `docs/ideas/bgm.md`）。原文件放根目录 `assets/music/`（不提交），用 `python3 tools/prepare_music.py` 统一音量、接好循环、压小，输出到 `game/assets/music/`
 - 选素材时要检查：有没有教室、走廊、食堂、图书馆、天台、商场、卧室能用的家具和建筑；角色有没有走路动画；能不能靠换衣服、发型、颜色区分六个角色；能不能导入 Godot（优先 glTF/GLB 格式）
 - 音乐音效用免费授权素材
 
@@ -121,11 +121,9 @@
 - 第一周剧情按新循环重写扩写：每人分阶段的闲聊、关系线、日常同行，周末事件，短信邀约
 - 第一周所有主要事件（32 个）都有走位和镜头，分 2～3 幕；重要事件约 40 句以上，独自一人的和偶发的短一些。日常同行和闲聊仍是短的
 - 第二周（三模、体检、篮球赛、范文、奶茶赌约、医院）、第三周（晚会分组、做灯塔、彩排夜）、转折点（毕业晚会：操场 → 楼梯口玩家改为操控周野 → 天台烟花）、第 11 天选路线、帮忙 / 阻挠 / 退出三条线、毕业照、毕业典礼、三个结局（`game/story/02`～`06`、`13`）
-- 自动存档、占位音乐、网页导出（不需要多线程，GitHub Pages 能用）
+- 自动存档、全部背景音乐（20 首，按地点、时段和剧情切换）、网页导出（不需要多线程，GitHub Pages 能用）
 
 **还没有的**
-- 第一周的台词按新写法再过一遍（`docs/ideas/补完计划.md` 第二节）
-- 新场景的音乐（exam、game、rehearsal、gala、turn、fireworks、after、sea、rain、graduation、ending、ending_alone，见 `docs/ideas/bgm.md`；没放文件的时候那一段是安静的）
 - 安卓导出、部署、手机真机测试
 
 **怎么玩和改**
@@ -147,7 +145,7 @@
 | --- | --- |
 | `demo/` | 试玩版，用来验证玩法 |
 | `game/` | 正式版（Godot 4），导出网页、Windows、安卓 |
-| `tools/` | 生成角色模型、字体子集、占位音乐的小工具 |
+| `tools/` | 生成角色模型、字体子集，处理背景音乐的小工具 |
 | `build/` | 导出的网页版、Windows 版（不提交） |
 
 ## 部署（网页版）

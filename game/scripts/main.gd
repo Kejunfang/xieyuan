@@ -376,6 +376,7 @@ func run_event(ev: Dictionary, spends: bool) -> void:
 		refresh()
 	ui.cinema(false)
 	busy = false
+	_music_back = true
 
 
 func _reset_stage() -> void:
@@ -475,6 +476,7 @@ func _free_spot(center: Vector3, angles: Array, dist: float, ignore: Node3D = nu
 const TALK_SHOT_MAX := 4.0   # 离得比这远就拍近景，不用过肩镜头
 var _talk_with := ""
 var _staged := false         # 正在播走位和镜头都由剧本安排的事件
+var _music_back := false     # 事件放过自己的曲子：回到自由走动时换回这个地方的音乐
 var _fixed_shot := false     # 剧本指定了镜头：换人说话时镜头和朝向都不自动动，直到 > 过肩
 
 
@@ -732,8 +734,12 @@ func _play_music() -> void:
 		music.play("mall")
 	elif state.slot == 2:
 		music.play("night")
+	elif state.loc == "bedroom" and state.weekday() >= 5:
+		music.play("room")    # 周末一个人在家
 	elif state.slot == 1:
 		music.play("dusk")
+	elif state.left() <= 11:
+		music.play("after")   # 晚会以后的早上：还是一样的日子，少了点什么
 	else:
 		music.play("day")
 
@@ -744,6 +750,10 @@ func _process(delta: float) -> void:
 		return
 	if autoplay:
 		_autoplay_step()
+	# 一个接一个的固定剧情之间不会空出一帧，所以这里只在真正回到自由走动时才换
+	if _music_back and not busy:
+		_music_back = false
+		_play_music()
 	if (not busy or _piloting) and not ui.overlay_open():
 		var turn := 0.0
 		var tilt := 0.0
