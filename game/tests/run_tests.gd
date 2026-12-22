@@ -55,7 +55,7 @@ func _run() -> void:
 	print("7. 地图：出生点、人站的位置不在墙里、家具里")
 	await _check_places()
 
-	print("8. 过场：人名、位置、动作写对了没有，走的路上有没有东西挡着")
+	print("8. 过场：人名、位置、动作写对了没有，走的路上有没有东西挡着，人有没有叠在一起、陷进家具里")
 	await _check_staging(story)
 
 	print("9. 角色模型")
@@ -191,8 +191,179 @@ func _check_staging(story) -> void:
 		await physics_frame
 		await physics_frame
 		_walk_through(ev, out.cmds, node)
+		_check_sight(ev, node)
 		node.queue_free()
 		await process_frame
+
+
+# 每句台词播出来的时候看一眼台上：两个人（或人和路人）叠在一起、站着的人陷进家具里、
+# 人物里有人没安排（剧本开头就是指令的话，人物里的人都在场，没写 > 站 就随便站在哪）
+var _sight_said := {}   # 同一个问题只报一次
+
+
+func _check_sight(ev: Dictionary, node: Node3D) -> void:
+	if ev.map == "":
+		return
+	_sight_said = {}
+	var st := {"at": {}, "hidden": {}, "seat": {}, "extras": _extras_at_start(ev), "extras_on": true, "shot": "", "dark": false, "moved": false,
+		"cast_checked": ev.body.is_empty() or ev.body[0].k != "cmd"}
+	_sight_walk(ev, ev.body, st, node)
+
+
+func _sight_say(key: String, msg: String) -> void:
+	if not _sight_said.has(key):
+		_sight_said[key] = true
+		_ok(false, msg)
+
+
+# 选项的每一支都从选之前的站位开始；选完以后接着第一支的站位往下走。? 条件块不一定播，播完回到之前的站位
+func _sight_walk(ev: Dictionary, nodes: Array, st: Dictionary, node: Node3D) -> Dictionary:
+	for n in nodes:
+		match n.k:
+			"cmd":
+				_sight_cmd(ev, n, st)
+			"line":
+				_sight_look(ev, n, st, node)
+			"choose":
+				var after = null
+				for o in n.options:
+					var branch := _sight_walk(ev, o.body, st.duplicate(true), node)
+					if after == null:
+						after = branch
+				st = after
+			"if":
+				_sight_walk(ev, n.body, st.duplicate(true), node)
+	return st
+
+
+func _sight_cmd(ev: Dictionary, c: Dictionary, st: Dictionary) -> void:
+	var data: Dictionary = Places.PLACES[ev.map]
+	var marks: Dictionary = data.get("marks", {})
+	var a: Array = c.args
+	if c.name == "路人" and a.size() > 0:
+		if a.size() > 1:
+			st.extras = data.get("crowds", {}).get(a[1], [])
+		elif a[0] == "来" and st.extras.is_empty():
+			st.extras = data.get("extras", [])
+		st.extras_on = a[0] == "来"
+		return
+	# 镜头不会自己变：黑屏换了一幕、人都挪了，镜头还对着上一幕的地方。
+	# fixed：特写、全景这些；talk：过肩（换一个人说话才重新取景，旁白和"我"说话不动）
+	if c.name in ["特写", "背影", "双人", "全景"]:
+		st.shot = "fixed"
+	elif c.name == "过肩":
+		st.shot = "talk"
+	elif c.name == "镜头":
+		st.shot = ""
+	elif c.name == "黑屏" and st.shot in ["fixed", "talk"]:
+		st.shot += "_old"
+		st.moved = false   # 黑屏只是过了一会儿、谁都没挪的话，镜头还对得上
+	if c.name in ["黑屏", "亮屏"]:
+		st.dark = c.name == "黑屏"   # 黑着屏的旁白看不到画面，镜头对着哪儿都行
+	if a.is_empty() or c.name not in ["站", "走", "跑", "藏", "动作", "操控"]:
+		return
+	var who := Cast.person_id(a[0])
+	if c.name != "动作":
+		st.moved = true
+	match c.name:
+		"站":
+			if a.size() > 1 and marks.has(a[1]):
+				st.at[who] = marks[a[1]]
+			st.hidden.erase(who)
+			st.seat.erase(who)
+		"走", "跑":
+			var stops := a.slice(1).filter(func(s): return s != "不等")
+			if not stops.is_empty() and marks.has(stops.back()):
+				st.at[who] = marks[stops.back()]
+			st.seat.erase(who)
+		"操控":
+			if a.size() > 1 and marks.has(a[1]):
+				st.at[who] = marks[a[1]]
+		"藏":
+			st.hidden[who] = true
+		"动作":
+			if a.size() > 1 and a[1] == "坐":
+				st.seat[who] = true
+			elif a.size() > 1 and a[1] == "停":
+				st.seat.erase(who)
+
+
+func _sight_look(ev: Dictionary, n: Dictionary, st: Dictionary, node: Node3D) -> void:
+	var line: int = n.line
+	var where := "%s:%d" % [ev.file, line]
+	# 人物里看得见的人说话：过肩镜头转过去对着 TA（main.gd 的 show_line）
+	var reframes: bool = Cast.PEOPLE.has(n.who) and not st.hidden.has(n.who) and st.shot in ["", "talk", "talk_old"]
+	if st.shot.ends_with("_old") and not st.dark and st.moved and not reframes:
+		_sight_say("%s 旧镜头 %d" % [ev.id, line], "%s 黑屏换了一幕，镜头还停在上一幕的地方。亮屏前写一个新镜头（> 全景、> 双人 或 > 过肩 某人）" % where)
+	if st.shot.ends_with("_old") and not st.dark:
+		st.shot = st.shot.trim_suffix("_old")   # 一幕只报一次
+	if reframes:
+		st.shot = "talk"
+	if not st.cast_checked:
+		st.cast_checked = true
+		for who in ev.cast + ["me"]:
+			if not st.at.has(who) and not st.hidden.has(who):
+				_sight_say("%s 没安排 %s" % [ev.id, who], "%s %s 在场，但第一句之前没写 > 站 %s 某处（这一幕不出现就写 > 藏 %s）" % [where, Cast.short_name(who), Cast.short_name(who), Cast.short_name(who)])
+	var here := []   # [名字, 位置]
+	for who in st.at:
+		if not st.hidden.has(who):
+			here.append([Cast.short_name(who), st.at[who]])
+	if st.extras_on:
+		for e in st.extras:
+			here.append(["路人", Vector3(e.x, 0, e.z)])
+	for i in here.size():
+		for j in range(i + 1, here.size()):
+			if here[i][0] == "路人" and here[j][0] == "路人":
+				continue
+			var p: Vector3 = here[i][1]
+			var q: Vector3 = here[j][1]
+			if Vector2(p.x - q.x, p.z - q.z).length() < 0.5:
+				_sight_say("%s 叠 %s %s %s" % [ev.id, here[i][0], here[j][0], p], "%s %s 和 %s 站在同一个地方 (%.1f, %.1f)，会叠成一个人" % [where, here[i][0], here[j][0], p.x, p.z])
+	# 站着的人：身子不能陷进桌椅、台阶、箱子里（坐着的本来就在椅子上）
+	var shape := CapsuleShape3D.new()
+	shape.radius = 0.22
+	shape.height = 1.3
+	var q := PhysicsShapeQueryParameters3D.new()
+	q.shape = shape
+	q.collision_mask = 1 | 4
+	for who in st.at:
+		if st.hidden.has(who) or st.seat.has(who):
+			continue
+		q.transform = Transform3D(Basis(), st.at[who] + Vector3(0, 0.9, 0))
+		if not node.get_world_3d().direct_space_state.intersect_shape(q, 1).is_empty():
+			var p: Vector3 = st.at[who]
+			_sight_say("%s 陷 %s %s" % [ev.id, who, p], "%s %s 站着陷进了家具里 (%.1f, %.1f)。本来该坐的话加 > 动作 %s 坐，不然换个位置" % [where, Cast.short_name(who), p.x, p.z, Cast.short_name(who)])
+	# 坐着的人：屁股底下得有东西（椅子、沙发、长凳、床、台阶）
+	var seat := BoxShape3D.new()
+	seat.size = Vector3(0.6, 0.3, 0.6)
+	q.shape = seat
+	for who in st.seat:
+		if st.hidden.has(who) or not st.at.has(who):
+			continue
+		q.transform = Transform3D(Basis(), st.at[who] + Vector3(0, 0.3, 0))
+		if node.get_world_3d().direct_space_state.intersect_shape(q, 1).is_empty():
+			var p: Vector3 = st.at[who]
+			_sight_say("%s 空坐 %s %s" % [ev.id, who, p], "%s %s 坐在空气里 (%.1f, %.1f)，那儿没有椅子" % [where, Cast.short_name(who), p.x, p.z])
+
+
+# 事件开头场上有没有路人：上学日早上下午有 extras，周末下午有 weekend_extras（和 main.gd 一样）
+func _extras_at_start(ev: Dictionary) -> Array:
+	var data: Dictionary = Places.PLACES[ev.map]
+	var school := false
+	var weekend := false
+	for left in range(ev.to, ev.from + 1):
+		var wd := (30 - left) % 7
+		if not ev.weekdays.is_empty() and wd not in ev.weekdays:
+			continue
+		for s in ev.slots:
+			school = school or (wd < 5 and s < 2)
+			weekend = weekend or (wd >= 5 and s == 1)
+	var out := []
+	if school:
+		out.append_array(data.get("extras", []))
+	if weekend:
+		out.append_array(data.get("weekend_extras", []))
+	return out
 
 
 func _walk_through(ev: Dictionary, cmds: Array, node: Node3D) -> void:

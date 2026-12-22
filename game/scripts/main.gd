@@ -1071,7 +1071,8 @@ func show_line(who: String, mood: String, text: String) -> void:
 	var look: Node3D = me if who == "me" else (people[who].look if people.has(who) else null)
 	if look:
 		look.mood(mood)   # 没写表情就回到平常脸
-	if look and who != "me" and not _fixed_shot:
+	# > 藏 起来的人说话是画外音（比如隔着门听见的）：镜头不去对着看不见的人
+	if look and who != "me" and not _fixed_shot and look.is_visible_in_tree():
 		if look.pose == "":   # 坐着、靠着、写字的时候不转身
 			look.face(player.global_position)
 		# 换了一个人说话：镜头转过去对着他（还是从玩家角色肩后）
@@ -1099,6 +1100,7 @@ func run_command(name: String, args: Array) -> void:
 		"黑屏":
 			ui.hide_dialog()
 			await ui.fade(true)
+			_talk_with = ""   # 换了一幕，人都挪了：下一个说话的人重新取景，哪怕上一幕最后也是 TA 在说
 			me.clear_mood()
 			for w in people:
 				people[w].look.clear_mood()
