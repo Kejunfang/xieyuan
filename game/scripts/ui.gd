@@ -480,12 +480,20 @@ func draw_map(c: Control, info: Dictionary, big: bool) -> void:
 	var dot := func(pos: Vector2, color: Color, r: float):
 		c.draw_circle(o + pos * s, r, color)
 		c.draw_arc(o + pos * s, r, 0, TAU, 16, Color.WHITE, 1.5)
+	var blink := 0.45 + 0.55 * (sin(Time.get_ticks_msec() / 1000.0 * 5.5) + 1) / 2   # 和头顶的"!"一样闪
 	for p in info.get("people", []):
 		dot.call(p.pos, Cast.PEOPLE[p.who].color, 7.0 if big else 4.5)
+		var name_y := -12.0
+		if p.get("mark", false):   # 有新剧情：点上方一个闪烁的"!"
+			var fs := 28 if big else 20
+			var at: Vector2 = o + p.pos * s + Vector2(-10, -12 if big else -7)
+			c.draw_string_outline(get_theme_font(c), at, "!", HORIZONTAL_ALIGNMENT_CENTER, 20, fs, 6, Color(PAPER, blink))
+			c.draw_string(get_theme_font(c), at, "!", HORIZONTAL_ALIGNMENT_CENTER, 20, fs, Color(RED, blink))
+			name_y = -38.0
 		if big:
 			var name: String = Cast.short_name(p.who)
-			c.draw_string_outline(get_theme_font(c), o + p.pos * s + Vector2(-30, -12), name, HORIZONTAL_ALIGNMENT_CENTER, 60, 15, 5, PAPER)
-			c.draw_string(get_theme_font(c), o + p.pos * s + Vector2(-30, -12), name, HORIZONTAL_ALIGNMENT_CENTER, 60, 15, INK)
+			c.draw_string_outline(get_theme_font(c), o + p.pos * s + Vector2(-30, name_y), name, HORIZONTAL_ALIGNMENT_CENTER, 60, 15, 5, PAPER)
+			c.draw_string(get_theme_font(c), o + p.pos * s + Vector2(-30, name_y), name, HORIZONTAL_ALIGNMENT_CENTER, 60, 15, INK)
 	if info.has("player"):
 		var pp: Vector2 = o + info.player * s
 		# 镜头看的方向：一个淡淡的扇形
@@ -902,7 +910,7 @@ func overlay_open() -> bool:
 	return _overlay != null
 
 
-# 大地图。places: [{map, label, people: [who], here: bool}]。返回选中的地图，关掉返回 ""。
+# 大地图。places: [{map, label, people: [who], marks: [有新剧情的 who], here: bool}]。返回选中的地图，关掉返回 ""。
 signal _atlas_done(map: String)
 
 
@@ -1002,7 +1010,7 @@ func atlas(places: Array, info_for: Callable, subtitle: String) -> String:
 			chip.add_theme_stylebox_override("panel", cs)
 			chip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 			chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			chip.add_child(_label(Cast.short_name(who), 15, PAPER))
+			chip.add_child(_label(Cast.short_name(who) + (" !" if who in p.get("marks", []) else ""), 15, PAPER))
 			h.add_child(chip)
 		if p.here:
 			var here := _label("现在在这里", 14, INK_DIM)

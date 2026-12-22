@@ -3,8 +3,8 @@ extends RefCounted
 
 const Cast := preload("res://scripts/cast.gd")
 
-const HEADER_KEYS := ["类型", "人物", "地点", "时段", "天数", "星期", "需要", "没有", "之后", "关系", "物件", "群", "提醒"]
-const TYPES := ["固定", "同行", "偶发", "闲聊", "日常", "短信", "邀约"]
+const HEADER_KEYS := ["类型", "人物", "地点", "时段", "天数", "星期", "需要", "没有", "之后", "约好", "关系", "物件", "群", "提醒"]
+const TYPES := ["固定", "同行", "偶发", "闲聊", "日常", "短信", "邀约", "下次"]
 
 var events: Array = []         # 按文件里的顺序
 var by_id: Dictionary = {}
@@ -126,7 +126,7 @@ func _new_event(id: String, line: int) -> Dictionary:
 		_err(line, "事件名重复：" + id)
 	return {
 		"id": id, "type": "同行", "cast": [], "map": "", "slots": [0, 1, 2],
-		"from": 30, "to": 1, "weekdays": [], "need": [], "lack": [], "after": [],
+		"from": 30, "to": 1, "weekdays": [], "need": [], "lack": [], "after": [], "dated": [],
 		"rel": {}, "obj": "", "group": "", "remind": "", "body": [], "file": _file, "line": line,
 	}
 
@@ -173,6 +173,8 @@ func _header(ev: Dictionary, key: String, value: String, n: int) -> void:
 			ev.lack.append_array(words)
 		"之后":
 			ev.after.append_array(words)
+		"约好":
+			ev.dated.append_array(words)
 		"关系":
 			if words.size() % 2 != 0:
 				_err(n, "关系写成：小满 3 周野 2")
@@ -275,7 +277,7 @@ func _speech(text: String, s: String, n: int, nodes: Array) -> void:
 		mood = who_part.substr(b + 1, who_part.length() - b - 2)
 		who_part = who_part.substr(0, b)
 		if not Cast.MOODS.has(mood):
-			_err(n, "不认识的表情：" + mood + "（可用：" + " ".join(Cast.MOODS.keys()) + "）")
+			_err(n, "不认识的表情：" + mood + "（可用：" + " ".join(Cast.MOODS) + "）")
 	var who := Cast.person_id(who_part)
 	if who == "?":
 		_err(n, "不认识的说话人：" + who_part)

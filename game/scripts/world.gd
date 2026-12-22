@@ -80,6 +80,9 @@ func available(ev: Dictionary, map := "") -> bool:
 	for e in ev.after:
 		if e not in state.done:
 			return false
+	for e in ev.dated:   # 短信里答应了、还没去的约
+		if e not in state.dates:
+			return false
 	for who in ev.rel:
 		if state.rel[who] < ev.rel[who]:
 			return false
@@ -155,6 +158,12 @@ func pick_chat(who: String, map: String):
 	return _least_seen(pool, true)
 
 
+# 问"要一起度过吗"时选了"下次吧"，对方回的话
+func pick_decline(who: String, map: String):
+	var pool: Array = _of_type("下次").filter(func(e): return who in e.cast and available(e, map))
+	return _least_seen(pool, true)
+
+
 # 查看物件时的描述（闲聊类型、写了 物件：，没写人物）
 func pick_object_chat(obj: String, map: String):
 	var pool: Array = _of_type("闲聊").filter(func(e): return e.obj == obj and e.cast.is_empty() and available(e, map))
@@ -164,7 +173,7 @@ func pick_object_chat(obj: String, map: String):
 # 和某人一起度过这个时段，有哪些选择。
 #   story：TA 的关系线（头顶有感叹号的那种）
 #   group：可以叫上另一个人的多人事件（三人行）
-#   daily：没有新剧情时的日常同行
+#   daily：没有新剧情时的日常同行，同一个人一天最多一次
 func hangout_options(who: String, map: String, story_ev) -> Dictionary:
 	var group = null
 	for e in story.events:
@@ -172,7 +181,7 @@ func hangout_options(who: String, map: String, story_ev) -> Dictionary:
 			group = e
 			break
 	var daily = null
-	if story_ev == null:
+	if story_ev == null and int(state.daily.get(who, -1)) != state.day:
 		var pool: Array = _of_type("日常").filter(func(e): return who in e.cast and available(e, map))
 		daily = _least_seen(pool, false)
 	return {"story": story_ev, "group": group, "daily": daily}
@@ -206,6 +215,9 @@ func run(ev: Dictionary, presenter) -> void:
 	if ev.type in ["同行", "日常", "邀约"]:
 		for who in ev.cast:
 			state.rel[who] += 1
+	if ev.type == "日常":
+		for who in ev.cast:
+			state.daily[who] = state.day
 
 
 func _nodes(nodes: Array, ev: Dictionary, presenter) -> void:

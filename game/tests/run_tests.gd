@@ -114,9 +114,11 @@ func _check_refs(story) -> void:
 			_ok(out.flags.has(f), "%s 需要的标记 %s 没有任何地方会设置" % [ev.id, f])
 		for a in ev.after:
 			_ok(story.by_id.has(a), "%s 的 之后：%s 不存在" % [ev.id, a])
+		for a in ev.dated:
+			_ok(story.by_id.has(a) and story.by_id[a].type == "邀约", "%s 的 约好：%s 不是邀约事件" % [ev.id, a])
 		if ev.obj != "":
 			_ok(objs.has(ev.obj), "%s 的 物件：%s 在地图里找不到" % [ev.id, ev.obj])
-		if ev.type in ["同行", "日常", "闲聊"] and ev.obj == "":
+		if ev.type in ["同行", "日常", "闲聊", "下次"] and ev.obj == "":
 			_ok(not ev.cast.is_empty(), "%s 是%s，要写 人物：" % [ev.id, ev.type])
 		if ev.type in ["固定", "偶发"] or (ev.type == "同行" and not ev.cast.is_empty()):
 			_ok(ev.map != "", "%s 是%s，要写 地点：" % [ev.id, ev.type])
@@ -322,7 +324,12 @@ func _bots(story, runs: int) -> void:
 				for k in ["story", "group", "daily"]:
 					if opt[k]:
 						choices.append(opt[k])
-				if choices.is_empty() or world.rng.randf() < 0.3:
+				if choices.is_empty():
+					continue
+				if world.rng.randf() < 0.3:   # 选"下次吧"
+					var decline = world.pick_decline(p.who, state.loc)
+					if decline:
+						await world.run(decline, bot)
 					continue
 				var ev: Dictionary = choices[world.rng.randi_range(0, choices.size() - 1)]
 				events_seen[ev.id] = true

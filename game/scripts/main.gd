@@ -19,7 +19,8 @@ const WALK_SPEED := 2.1
 const SEA_DAYS := [28]           # 倒数第几天天台上看得见海（周野说一年只有十几天）
 const TALK_DIST := 1.9
 const LOOK_DIST := 1.1
-const CAM_KEY_SPEED := 2.2      # Q/E 转镜头（弧度/秒）
+const CAM_KEY_SPEED := 2.2      # J/L 左右转镜头（弧度/秒）
+const CAM_KEY_PITCH := 60.0     # I/K 上下抬镜头（度/秒）
 const CAM_DRAG := 0.006         # 拖动转镜头的灵敏度
 
 var story
@@ -545,9 +546,14 @@ func _spawn(who: String, at: Vector2, ev) -> void:
 	var data: Dictionary = Places.PLACES[state.loc]
 	var c: Vector2 = data.size / 2 - at
 	look.rotation.y = atan2(c.x, c.y) + randf_range(-0.6, 0.6)
-	var has_group: bool = world.hangout_options(who, state.loc, ev).group != null
-	look.show_mark(ev != null or has_group)
-	people[who] = {"body": body, "look": look, "ev": ev}
+	var mark := _has_story(who, ev)
+	look.show_mark(mark)
+	people[who] = {"body": body, "look": look, "ev": ev, "mark": mark}
+
+
+# 这个人头顶要不要闪"!"：有 TA 自己的新剧情，或者可以叫上另一个人一起（三人行）
+func _has_story(who: String, ev) -> bool:
+	return ev != null or world.hangout_options(who, state.loc, ev).group != null
 
 
 # 背景里的路人：上学日白天在学校，周末下午在商场。不能说话，只是让地方不那么空。
@@ -599,12 +605,12 @@ func map_info(map: String) -> Dictionary:
 	var list: Array = placed.get(map, [])
 	for i in list.size():
 		var spot: Vector2 = data.get("spots", {}).get(list[i].who, Vector2(data.size.x / 2 + (i - 1) * 1.6, data.size.y / 2 - 0.5))
-		info.people.append({"who": list[i].who, "pos": spot})
+		info.people.append({"who": list[i].who, "pos": spot, "mark": _has_story(list[i].who, list[i].ev)})
 	if map == state.loc:
 		info.people = []
 		for who in people:
 			var b: Node3D = people[who].body
-			info.people.append({"who": who, "pos": Vector2(b.position.x, b.position.z)})
+			info.people.append({"who": who, "pos": Vector2(b.position.x, b.position.z), "mark": people[who].mark})
 		info.player = Vector2(player.position.x, player.position.z)
 		info.facing = me.rotation.y
 		info.cam = rig.yaw
@@ -688,12 +694,17 @@ func _process(delta: float) -> void:
 		_autoplay_step()
 	if not busy and not ui.overlay_open():
 		var turn := 0.0
-		if Input.is_physical_key_pressed(KEY_Q):
+		var tilt := 0.0
+		if Input.is_physical_key_pressed(KEY_J):
 			turn -= 1
-		if Input.is_physical_key_pressed(KEY_E):
+		if Input.is_physical_key_pressed(KEY_L):
 			turn += 1
-		if turn != 0:
-			rig.turn(turn * CAM_KEY_SPEED * delta, 0)
+		if Input.is_physical_key_pressed(KEY_I):
+			tilt -= 1
+		if Input.is_physical_key_pressed(KEY_K):
+			tilt += 1
+		if turn != 0 or tilt != 0:
+			rig.turn(turn * CAM_KEY_SPEED * delta, tilt * CAM_KEY_PITCH * delta)
 	_update_guide()
 	ui.mini_info = map_info(state.loc)
 	_update_target()
@@ -896,6 +907,9 @@ func talk(who: String) -> void:
 			_guide_did.talk = true
 			await run_event(evs[i], true)
 			return
+		var decline = world.pick_decline(who, state.loc)
+		if decline:
+			await world.run(decline, self)
 	ui.hide_dialog()
 	_end_talk()
 	refresh()
@@ -952,6 +966,7 @@ func open_atlas() -> void:
 		entries.append({
 			"map": m, "label": Cast.PLACES[m], "here": m == state.loc,
 			"people": placed.get(m, []).map(func(e): return e.who),
+			"marks": placed.get(m, []).filter(func(e): return _has_story(e.who, e.ev)).map(func(e): return e.who),
 		})
 	var picked: String = await ui.atlas(entries, map_info, "%s · %s" % [Cast.WEEK[state.weekday()], Cast.SLOT_NAMES[state.slot]])
 	if picked != "" and picked != state.loc:
@@ -1059,7 +1074,7 @@ func run_command(name: String, args: Array) -> void:
 		"拿":
 			_look(Cast.person_id(args[0])).take("" if args[1] == "空" else args[1])
 		"表情":
-			_look(Cast.person_id(args[0])).mood(args[1], false)
+			_look(Cast.person_id(args[0])).mood(args[1])
 		"烟花":
 			_fireworks(args[0])
 		"特写":
@@ -1157,7 +1172,7 @@ func _wide_shot() -> void:
 # [做到了什么, 电脑上的说明, 触屏上的说明]
 const GUIDE := [
 	["move", "按 W A S D 或方向键走动。", "推左边的摇杆走动。"],
-	["turn", "按住鼠标拖动，或者按 Q / E，转动镜头看看四周。", "拖动屏幕右半边，转动镜头看看四周。"],
+	["turn", "按住鼠标拖动，或者用 J / L 左右转、I / K 上下看，转动镜头看看四周。", "拖动屏幕右半边，转动镜头看看四周。"],
 	["run", "按住 Shift 再走，就是跑。", "摇杆推到底，就是跑。"],
 	["talk", "走到小满或周野身边，按空格和 TA 说话。闲聊不花时间。", "走到小满或周野身边，点右下角的「说话」按钮和 TA 说话。闲聊不花时间。"],
 	["map", "按 M 打开地图，看看大家都在哪。选一个地方可以直接过去，再按 M 关掉。", "点右上角的「地图」，看看大家都在哪。点一个地方可以直接过去。"],
@@ -1348,7 +1363,7 @@ func _screenshot_tour(dir: String) -> void:
 		rig.set_behind(atan2(22.0 - player.position.x, 6.2 - player.position.z))
 		rig.snap()
 		await shot.call("crosswalk_%d" % i)
-	ui.atlas([{"map": "classroom", "label": "教室", "here": true, "people": ["xiaoman", "zhouye"]}, {"map": "library", "label": "图书馆", "here": false, "people": ["tingyu"]}], map_info, "周一 · 早上")
+	ui.atlas([{"map": "classroom", "label": "教室", "here": true, "people": ["xiaoman", "zhouye"], "marks": ["xiaoman"]}, {"map": "library", "label": "图书馆", "here": false, "people": ["tingyu"]}], map_info, "周一 · 早上")
 	await shot.call("ui_atlas")
 	ui._atlas_done.emit("")
 	get_tree().quit()

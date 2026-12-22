@@ -41,8 +41,6 @@ var _mouth := 0.0
 var _cur := ""
 var _name_label: Label3D
 var _mark: Label3D
-var _bubble: Label3D
-var _bubble_time := 0.0
 var _turn: Tween
 var _turn_goal := 0.0
 var _font: Font
@@ -78,10 +76,6 @@ func setup(id: String, font: Font, model := "") -> void:
 	_name_label.visible = false
 	_mark = _label("!", height + 0.42, 72, Color("#ffd166"))
 	_mark.visible = false
-	_bubble = _label("", height + 0.2, 48, Color("#2a2238"))
-	_bubble.outline_modulate = Color.WHITE
-	_bubble.outline_size = 18
-	_bubble.visible = false
 
 
 static func _top_of(root: Node) -> float:
@@ -119,13 +113,11 @@ func show_name(on: bool) -> void:
 	_name_label.visible = on and _name_label.text != ""
 
 
-# 剧本里的 [笑] [惊] ……：换表情，头顶冒一个小符号。保持到这个人说下一句话；
+# 剧本里的 [笑] [惊] ……：换表情。保持到这个人说下一句话；
 # 笑、惊这种强烈的，说完几秒就慢慢收回去，不然别人说话时脸一直僵着
-func mood(key: String, with_bubble := true) -> void:
+func mood(key: String) -> void:
 	_expr = MOOD_FACE.get(key, "normal")
 	_expr_time = INF if key in ["微笑", "低落", "认真", "沉默"] else 6.0
-	if with_bubble and key != "":
-		bubble(Cast.MOODS.get(key, ""))
 
 
 func clear_mood() -> void:
@@ -143,12 +135,6 @@ func take(item: String) -> void:
 	_item_name = item
 	_item.top_level = true
 	add_child(_item)
-
-
-func bubble(text: String) -> void:
-	_bubble.text = text
-	_bubble.visible = text != ""
-	_bubble_time = 2.4
 
 
 # 头顶现在离地多高：坐下来会矮一截
@@ -255,11 +241,6 @@ func _process(delta: float) -> void:
 	if _mark.visible:
 		_mark.modulate.a = 0.45 + 0.55 * (sin(t * 5.5) + 1) / 2
 		_mark.position.y = height + 0.42 + sin(t * 3) * 0.04
-	if _bubble.visible:
-		_bubble.position.y = top() + 0.2
-		_bubble_time -= delta
-		if _bubble_time <= 0:
-			_bubble.visible = false
 
 	# 动作
 	var v := velocity_hint
