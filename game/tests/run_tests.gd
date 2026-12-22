@@ -214,6 +214,11 @@ func _walk_through(ev: Dictionary, cmds: Array, node: Node3D) -> void:
 			continue
 		if c.name == "路人":
 			_ok(c.args[0] in ["来", "走"], "%s 写成 > 路人 来 或 > 路人 走" % where)
+			var data: Dictionary = Places.PLACES[ev.map] if ev.map != "" else {}
+			if c.args.size() > 1:
+				_ok(c.args[0] == "来" and data.get("crowds", {}).has(c.args[1]), "%s 这张地图没有叫 %s 的一群路人（places.gd 的 crowds）" % [where, c.args[1]])
+			elif c.args[0] == "来":
+				_ok(data.has("extras"), "%s 这张地图平时没有路人，写 > 路人 来 也不会有人。在 places.gd 的 crowds 里加一群，写 > 路人 来 名字" % where)
 			continue
 		if c.name == "烟花":
 			_ok(c.args[0] in ["来", "最后", "停"], "%s 烟花只能写 来 / 最后 / 停" % where)
@@ -445,7 +450,10 @@ func _check_places() -> void:
 		var standing := {}   # 站着的人（坐着的人本来就在椅子上）
 		for k in data.get("spots", {}):
 			standing[k] = data.spots[k]
-		for e in data.get("extras", []) + data.get("weekend_extras", []):
+		var crowds: Array = []
+		for k in data.get("crowds", {}):
+			crowds.append_array(data.crowds[k])
+		for e in data.get("extras", []) + data.get("weekend_extras", []) + crowds:
 			if not e.get("sit", false):
 				standing["路人 %s,%s" % [e.x, e.z]] = Vector2(e.x, e.z)
 		# 玩家角色进门的地方不能和人站在一起（0.28 + 0.3）

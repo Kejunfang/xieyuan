@@ -28,6 +28,8 @@
 # wide_south：全景只从南边拍（北边是店面，镜头会卡在遮阳棚里）。
 # dado：墙下半截刷漆的颜色（不写就没有）。
 # extras：背景里的路人同学 {m: student_m/student_f, x, z, r, sit}，只在上学日白天出现。
+#         剧本写 > 路人 来 的时候，晚上、周末也会照这个样子请过来。
+# crowds：人多的大场面用的路人 {名字: [和 extras 一样]}。剧本写 > 路人 来 名字，就换成这一群（播完换回平时的）。
 extends RefCounted
 
 const KENNEY_SCALE := 2.0   # Kenney 家具大约是真实尺寸的一半
@@ -131,11 +133,26 @@ static func footprint(p: Dictionary, size: Vector2) -> Rect2:
 			var b: Vector2 = p.b
 			return Rect2(a, Vector2.ZERO).expand(b).grow(0.06)
 		"m":
+			# 按模型真实的大小算：放大、转过以后在地上占的那一块
 			var sc = model_scale(p)
-			var k: float = sc.x if sc is Vector3 else sc
-			var e: float = p.get("fp", 0.9 * k)
-			return Rect2(x - e / 2, z - e / 2, e, e)
+			var k: Vector3 = sc if sc is Vector3 else Vector3.ONE * sc
+			var xf := Transform3D(Basis(Vector3.UP, deg_to_rad(p.get("r", 0.0))) * Basis.from_scale(k), Vector3(x, 0, z))
+			var a: AABB = xf * model_box(p.m)
+			return Rect2(a.position.x, a.position.z, a.size.x, a.size.z)
 	return Rect2(x - 0.3, z - 0.3, 0.6, 0.6)
+
+
+# 现成模型没放大、没转的时候有多大（第一次用到时读一下模型，之后记住）
+static var _model_boxes := {}
+
+
+static func model_box(path: String) -> AABB:
+	if not _model_boxes.has(path):
+		var builder = load("res://scripts/place_builder.gd")   # place_builder 已经 preload 了这个文件，这里不能再 preload 回去
+		var node: Node3D = builder._model(path)
+		_model_boxes[path] = builder._aabb_of(node)
+		node.free()
+	return _model_boxes[path]
 
 
 static var PLACES := {
@@ -187,7 +204,8 @@ static var PLACES := {
 			{"k": "door", "wall": "e", "at": 1.4, "to": "corridor", "label": "走廊"},
 			{"k": "box", "box": Vector3(0.5, 0.3, 0.5), "x": 9.6, "z": 4.4, "y": 2.3, "c": Color("#f1f3f5"), "solid": false},
 			# 讲台上的电脑、黑板两边的音箱、前门边的饮水机、后门边的垃圾桶，教室后面角落里装旧卷子的纸箱
-			{"k": "m", "m": "kenney/computerScreen", "x": 5.3, "z": 1.0, "y": 1.2, "s": 1.4, "r": 180, "solid": false},
+			# 电脑放在讲台西头：人多半站在黑板右半边（黑板前、讲台边），放中间会挡住从台下看过去的镜头
+			{"k": "m", "m": "kenney/computerScreen", "x": 4.72, "z": 1.0, "y": 1.2, "s": 1.4, "r": 180, "solid": false},
 			{"k": "m", "m": "kenney/speakerSmall", "x": 2.4, "z": 0.12, "y": 2.25, "s": 1.6, "solid": false},
 			{"k": "m", "m": "kenney/speakerSmall", "x": 7.6, "z": 0.12, "y": 2.25, "s": 1.6, "solid": false},
 			{"k": "box", "box": Vector3(0.34, 0.95, 0.34), "x": 9.7, "z": 3.2, "c": Color("#eef1f3")},
@@ -406,7 +424,7 @@ static var PLACES := {
 			{"k": "tree", "x": 43, "z": 5, "s": 1.4},
 			{"k": "tree", "x": 44, "z": 13, "s": 1.6},
 			{"k": "tree", "x": 43, "z": 22, "s": 1.3},
-			{"k": "m", "m": "restaurant/crate", "x": 15.0, "z": 12.0, "s": 0.55, "label": "器材箱", "id": "gear", "fp": 1.1},
+			{"k": "m", "m": "restaurant/crate", "x": 15.0, "z": 12.0, "s": 0.55, "label": "器材箱", "id": "gear"},
 			{"k": "tree", "x": 2, "z": 16, "s": 1.2}, {"k": "tree", "x": 2, "z": 24, "s": 1.0},
 			{"k": "tree", "x": 38, "z": 18, "s": 1.1}, {"k": "tree", "x": 38, "z": 25, "s": 1.3},
 			{"k": "tree", "x": 12, "z": 27, "s": 1.0}, {"k": "tree", "x": 28, "z": 27, "s": 1.2},
@@ -422,6 +440,42 @@ static var PLACES := {
 			{"k": "m", "m": "kenney/commercial/building-n", "x": -19, "z": 6, "r": 90, "solid": false, "shadow": false},
 			{"k": "m", "m": "kenney/commercial/building-b", "x": -15, "z": 25, "r": 90, "solid": false, "shadow": false},
 		],
+		"crowds": {
+			# 篮球赛：围在球场南北两边看，南边中间留给记分台的长凳
+			"篮球赛": [
+				{"m": "student_m", "x": 26.8, "z": 15.4, "r": 160},
+				{"m": "student_f", "x": 27.9, "z": 15.6, "r": 185},
+				{"m": "student_m", "x": 34.6, "z": 15.4, "r": 200},
+				{"m": "student_f", "x": 35.7, "z": 15.5, "r": 175},
+				{"m": "student_f", "x": 28.2, "z": 4.3, "r": 10},
+				{"m": "student_m", "x": 29.4, "z": 4.1, "r": -15},
+				{"m": "student_m", "x": 33.0, "z": 4.3, "r": 5},
+				{"m": "student_f", "x": 34.1, "z": 4.2, "r": 20},
+			],
+			# 毕业晚会：看台当舞台，台口朝东（剧本里小满在"看台前"面朝器材箱唱），
+			# 观众站在看台和器材箱之间，面朝西看台上。"看台前""器材箱左"留出来给人站
+			"晚会": [
+				{"m": "student_f", "x": 9.4, "z": 10.0, "r": -80},
+				{"m": "student_m", "x": 9.5, "z": 11.0, "r": -95},
+				{"m": "student_f", "x": 9.4, "z": 12.3, "r": -100},
+				{"m": "student_m", "x": 9.6, "z": 13.5, "r": -85},
+				{"m": "student_m", "x": 10.7, "z": 10.4, "r": -90},
+				{"m": "student_f", "x": 10.6, "z": 11.7, "r": -75},
+				{"m": "student_m", "x": 10.8, "z": 13.0, "r": -105},
+				{"m": "student_f", "x": 11.9, "z": 10.9, "r": -90},
+			],
+			# 毕业照：同学站在"合影1～7"后面一排（错开半个人，脸露出来）和前排两头。合影6 空着，剧本要用
+			"合影": [
+				{"m": "student_m", "x": 17.5, "z": 15.6, "r": 0},
+				{"m": "student_f", "x": 18.5, "z": 15.6, "r": 5},
+				{"m": "student_m", "x": 19.5, "z": 15.6, "r": -5},
+				{"m": "student_f", "x": 20.5, "z": 15.6, "r": 0},
+				{"m": "student_m", "x": 21.5, "z": 15.6, "r": 5},
+				{"m": "student_f", "x": 22.6, "z": 15.6, "r": -5},
+				{"m": "student_f", "x": 16.0, "z": 16.5, "r": 10},
+				{"m": "student_m", "x": 24.6, "z": 16.5, "r": -10},
+			],
+		},
 	},
 	"rooftop": {
 		"size": Vector2(16, 12), "outdoor": true, "floor": Color("#cfccc6"), "floor_tex": "concrete",
@@ -537,8 +591,8 @@ static var PLACES := {
 			{"k": "box", "box": Vector3(40, 0.025, 0.1), "x": 20, "z": 8.7, "c": Color("#e8e4da"), "solid": false},
 			{"k": "decor", "d": "rail", "x": 8.5, "z": 9.5, "w": 12.8}, {"k": "decor", "d": "rail", "x": 32.5, "z": 9.5, "w": 12.8},
 			{"k": "decor", "d": "wires", "x": 20, "z": 11.6, "w": 48, "n": 4},
-			{"k": "m", "m": "city/car_sedan", "x": 8, "z": 4.6, "s": 5.0, "r": 90, "fp": 2.0},
-			{"k": "m", "m": "city/car_hatchback", "x": 33, "z": 7.9, "s": 5.0, "r": -90, "fp": 2.0},
+			{"k": "m", "m": "city/car_sedan", "x": 8, "z": 4.6, "s": 5.0, "r": 90},
+			{"k": "m", "m": "city/car_hatchback", "x": 33, "z": 7.9, "s": 5.0, "r": -90},
 			{"k": "gate", "x": 39.2, "z": 2.2, "w": 1.2, "d": 3.0, "to": "mall", "label": "商场"},
 			{"k": "gate", "x": 0.8, "z": 2.2, "w": 1.2, "d": 3.0, "to": "bedroom", "label": "回家"},
 		],

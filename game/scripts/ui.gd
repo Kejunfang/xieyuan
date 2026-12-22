@@ -471,6 +471,9 @@ func draw_map(c: Control, info: Dictionary, big: bool) -> void:
 	for p in data.props:
 		if p.k in ["window", "building", "decor"] or (p.k == "box" and p.get("solid", true) == false and p.box.y < 0.1):
 			continue
+		# 现成模型只画挡路的（和 place_builder 里有碰撞的一样）：桌上的电脑、墙上的音箱、路边的红绿灯都不画
+		if p.k == "m" and not (p.get("solid", true) and p.get("y", 0.0) < 0.5 and p.get("y", 0.0) > -1):
+			continue
 		var fp := Places.footprint(p, sz)
 		var r := Rect2(o + fp.position * s, (fp.size * s).max(Vector2(3, 3)))
 		r = r.intersection(Rect2(o, sz * s))

@@ -16,7 +16,7 @@ const CameraRig := preload("res://scripts/camera_rig.gd")
 
 const RUN_SPEED := 4.0
 const WALK_SPEED := 2.1
-const SEA_DAYS := [28]           # 倒数第几天天台上看得见海（周野说一年只有十几天）
+const SEA_DAYS := [28, 12]       # 倒数第几天天台上看得见海（周野说一年只有十几天；第 12 天是晚会夜里放烟花）
 const SCHOOL := ["classroom", "corridor", "cafeteria", "library", "playground", "rooftop"]
 const TALK_DIST := 1.9
 const LOOK_DIST := 1.1
@@ -383,8 +383,6 @@ func _reset_stage() -> void:
 	_end_talk()
 	player.visible = true
 	refresh()
-	for n in extras:   # 剧本里让路人走开了的话，播完要回来（refresh 不会重摆同一批路人）
-		n.visible = true
 	# 过场里坐在椅子上的话，起来以后不能卡在桌椅里
 	var at := Vector3(player.position.x, 0, player.position.z)
 	for dist in [0.0, 0.8, 1.2]:
@@ -619,15 +617,20 @@ func _spawn_extras(data: Dictionary) -> void:
 	if key == _extras_key and extras.all(func(n): return is_instance_valid(n)):
 		return   # 同一个地方同一个时段，路人不用重来
 	_extras_key = key
-	for n in extras:
-		if is_instance_valid(n):
-			n.queue_free()
-	extras.clear()
 	var list: Array = []
 	if state.weekday() < 5 and state.slot < 2:
 		list = data.get("extras", [])
 	elif state.weekday() >= 5 and state.slot == 1:
 		list = data.get("weekend_extras", [])
+	_set_extras(list)
+
+
+# 换一批路人（旧的删掉）
+func _set_extras(list: Array) -> void:
+	for n in extras:
+		if is_instance_valid(n):
+			n.queue_free()
+	extras.clear()
 	for e in list:
 		var body := StaticBody3D.new()
 		body.collision_layer = 2
@@ -1138,8 +1141,16 @@ func run_command(name: String, args: Array) -> void:
 		"动作":
 			_look(Cast.person_id(args[0])).pose = Person.POSES.get(args[1], "")   # "停"：恢复平常站姿
 		"路人":
+			# > 路人 来 晚会：换成地图 crowds 里写好的那一群人（人多的大场面）。
+			# 平时这个时段没有路人（晚上、周末）的，剧本叫了也照平时的样子请过来
+			var data: Dictionary = Places.PLACES[state.loc]
+			if args.size() > 1:
+				_set_extras(data.crowds[args[1]])
+			elif args[0] == "来" and extras.is_empty():
+				_set_extras(data.get("extras", []))
 			for n in extras:
 				n.visible = args[0] == "来"
+			_extras_key = ""   # 事件播完 refresh 时，路人换回平时这个时段的那一批（不管剧本开头是不是指令）
 		"拿":
 			_look(Cast.person_id(args[0])).take("" if args[1] == "空" else args[1])
 		"表情":
@@ -1191,6 +1202,13 @@ func _pilot(who: String, to: Vector3) -> void:
 	player.position = npc.body.position
 	me.rotation.y = atan2(to.x - player.position.x, to.z - player.position.z)   # 面朝要去的地方，回头才看得见留在原地的人
 	npc.body.visible = false
+	# 看不见的人（被借了身体的他、这一幕藏起来的人、走开了的路人）只是没画出来，身体还在原地，不能挡路
+	var ghosts: Array = extras.filter(func(n): return not n.visible)
+	for w in people:
+		if not people[w].body.visible:
+			ghosts.append(people[w].body)
+	for b in ghosts:
+		b.collision_layer = 0
 	player.visible = true
 	rig.end_shot()
 	rig.end_talk()
@@ -1208,6 +1226,8 @@ func _pilot(who: String, to: Vector3) -> void:
 		await get_tree().process_frame
 	_piloting = false
 	ui.pilot_controls(false)
+	for b in ghosts:
+		b.collision_layer = 2
 	player.velocity = Vector3.ZERO
 	npc.body.position = Vector3(player.position.x, 0, player.position.z)
 	npc.look.rotation.y = me.rotation.y
