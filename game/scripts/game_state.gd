@@ -84,17 +84,40 @@ func from_dict(d: Dictionary) -> bool:
 	return true
 
 
-func save() -> void:
-	var f := FileAccess.open(save_path, FileAccess.WRITE)
+# ---------- 存档位：0 是自动存档（每个时段、每次换地方都存），1～6 是手动存的 ----------
+const SLOTS := 6
+
+
+# 手动存档和自动存档放在同一个文件夹（测试时把 save_path 换到别处，就碰不到真存档）
+static func slot_path(i: int) -> String:
+	return save_path if i == 0 else save_path.get_base_dir().path_join("slot%d.json" % i)
+
+
+static func thumb_path(i: int) -> String:   # 手动存档的小截图
+	return save_path.get_base_dir().path_join("slot%d.png" % i)
+
+
+func save(path := "") -> void:
+	var d := to_dict()
+	d["at"] = Time.get_datetime_string_from_system(false, true).substr(0, 16)   # 存档时间，读档界面上显示
+	var f := FileAccess.open(path if path != "" else save_path, FileAccess.WRITE)
 	if f:
-		f.store_string(JSON.stringify(to_dict()))
+		f.store_string(JSON.stringify(d))
 
 
-static func load_saved():
-	if not FileAccess.file_exists(save_path):
-		return null
-	var d = JSON.parse_string(FileAccess.get_file_as_string(save_path))
-	if typeof(d) != TYPE_DICTIONARY:
+# 存档文件里的原样内容（读档界面显示日期、地点用）。没有或读不了返回空字典
+static func peek(path: String) -> Dictionary:
+	if not FileAccess.file_exists(path):
+		return {}
+	var d = JSON.parse_string(FileAccess.get_file_as_string(path))
+	if typeof(d) != TYPE_DICTIONARY or (int(d.get("v", 0)) != VERSION and int(d.get("v", 0)) not in OLD):
+		return {}
+	return d
+
+
+static func load_saved(path := ""):
+	var d := peek(path if path != "" else save_path)
+	if d.is_empty():
 		return null
 	var s = load("res://scripts/game_state.gd").new()
 	return s if s.from_dict(d) else null

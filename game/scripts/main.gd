@@ -13,6 +13,7 @@ const Fireworks := preload("res://scripts/fireworks.gd")
 const UI := preload("res://scripts/ui.gd")
 const Music := preload("res://scripts/music.gd")
 const CameraRig := preload("res://scripts/camera_rig.gd")
+const Settings := preload("res://scripts/settings.gd")
 
 const RUN_SPEED := 4.0
 const WALK_SPEED := 2.1
@@ -48,9 +49,12 @@ var pointer: Label3D
 var target = null
 var busy := true
 var last_line := ["", ""]
+# 重新载入场景以后做什么：空 = 标题，否则是要读的存档文件。暂停菜单里读档、回到标题都重新载入场景，正在播的剧情跟着一起停掉
+static var boot := ""
 
 
 func _ready() -> void:
+	Settings.load_cfg()
 	font = load("res://assets/fonts/NotoSansSC-Game.otf")
 	story = Parser.new()
 	story.load_dir("res://story")
@@ -116,6 +120,8 @@ func _ready() -> void:
 	music = Music.new()
 	music.once_done.connect(_on_music_once_done)
 	add_child(music)
+	for k in Settings.v:
+		_apply_setting(k)
 
 	var shots := ""
 	var event := ""
@@ -131,8 +137,18 @@ func _ready() -> void:
 		GameState.erase_saved()
 	if event != "":
 		_screenshot_event(event, shots)
+	elif shots != "" and "--menus" in OS.get_cmdline_user_args():
+		_screenshot_menus(shots)
 	elif shots != "":
 		_screenshot_tour(shots)
+	elif boot != "":
+		var path := boot
+		boot = ""
+		var old = GameState.load_saved(path)
+		if old:
+			_resume(old)
+		else:
+			title()
 	else:
 		title()
 
@@ -156,16 +172,46 @@ func title() -> void:
 		e.visible = false
 	_wide_shot()
 	music.play("title")
-	var old = GameState.load_saved()
-	var buttons := [["开始游戏", false]]
-	if old and old.day < World.PLAYABLE_DAYS and not old.has_flag("结局"):
-		buttons.push_front(["继续上次", true])
-	var resume = await ui.card("毕业前三十天", ["（暂定名）"], buttons)
+	while true:
+		var old = GameState.load_saved()
+		var can_go_on: bool = old != null and old.day < World.PLAYABLE_DAYS and not old.has_flag("结局")
+		var any := range(GameState.SLOTS + 1).any(func(i): return not GameState.peek(GameState.slot_path(i)).is_empty())
+		var buttons := []
+		if can_go_on:
+			buttons.append(["继续游戏", "go_on"])
+		buttons.append(["新的开始", "new"])
+		buttons.append(["读取存档", "load", any])
+		buttons.append(["设置", "settings"])
+		if OS.has_feature("pc"):
+			buttons.append(["退出", "quit"])
+		match await ui.card("毕业前三十天", ["（暂定名）"], buttons):
+			"go_on":
+				await _resume(old)
+				return
+			"new":
+				if can_go_on and not await ui.card("新的开始？", ["自动存档会被换成新的，手动存的档不受影响。"], [["开始", true], ["算了", false]], false):
+					continue
+				player.visible = true
+				ui.set_hud(true)
+				await start_slot()
+				return
+			"load":
+				var path := await _pick_load()
+				if path != "":
+					await _resume(GameState.load_saved(path))
+					return
+			"settings":
+				await _open_settings()
+			"quit":
+				get_tree().quit()
+				return
+
+
+# 接着存档往下玩（继续游戏、读档）
+func _resume(old) -> void:
+	busy = true
 	player.visible = true
 	ui.set_hud(true)
-	if not resume:
-		await start_slot()
-		return
 	_new_game(old)
 	enter(state.loc)
 	# 上次关掉时这个时段的短信可能还没存下来
@@ -181,8 +227,105 @@ func title() -> void:
 	busy = false
 
 
+# ---------- 暂停菜单、存档、读档、设置 ----------
+var _menu_open := false
+
+
+# Esc 或右上角"菜单"。剧情里也能打开（读档、设置、回到标题），只有自由走动时能存档
+func pause_menu() -> void:
+	if _menu_open or ui.overlay_open() or ui.transition_playing() or place == null or autoplay or _shots_mode:
+		return
+	_menu_open = true
+	var shot := get_viewport().get_texture().get_image()   # 存档的小截图：菜单打开前的画面
+	while true:
+		var where := "%s %s · %s · %s" % [Cast.date_text(state.left()), Cast.WEEK[state.weekday()], Cast.SLOT_NAMES[state.slot], Cast.PLACES[state.loc]]
+		var buttons := [["继续", "back"], ["存档", "save", not busy], ["读取存档", "load"], ["设置", "settings"], ["回到标题", "title"]]
+		var lines := [where] if not busy else [where, "剧情里不能存档，自由走动时再存。"]
+		match await ui.card("暂停", lines, buttons, "back"):
+			"back":
+				break
+			"save":
+				if await _pick_save(shot):
+					break
+			"load":
+				var path := await _pick_load()
+				if path != "":
+					boot = path
+					get_tree().reload_current_scene()
+					return
+			"settings":
+				await _open_settings()
+			"title":
+				boot = ""
+				get_tree().reload_current_scene()
+				return
+	_menu_open = false
+
+
+func _slot_entries(first: int) -> Array:
+	var out := []
+	for n in range(first, GameState.SLOTS + 1):
+		var d := GameState.peek(GameState.slot_path(n))
+		var e := {"name": "自动存档" if n == 0 else "存档 %d" % n, "empty": d.is_empty()}
+		if not d.is_empty():
+			var day := int(d.day)
+			e.date = "%s %s · %s" % [Cast.date_text(30 - day), Cast.WEEK[day % 7], Cast.SLOT_NAMES[int(d.slot)]]
+			e.place = Cast.PLACES.get(d.loc, "")
+			e.at = d.get("at", "")
+			var thumb := GameState.thumb_path(n)
+			if n > 0 and FileAccess.file_exists(thumb):
+				var img := Image.load_from_file(thumb)
+				if img:
+					e.thumb = ImageTexture.create_from_image(img)
+		out.append(e)
+	return out
+
+
+# 选一个格子存进去。返回 true 表示存了
+func _pick_save(shot: Image) -> bool:
+	var i: int = await ui.slots("存档", _slot_entries(1), true)
+	if i < 0:
+		return false
+	var n := i + 1
+	state.save(GameState.slot_path(n))
+	shot.resize(256, 144, Image.INTERPOLATE_BILINEAR)
+	shot.save_png(GameState.thumb_path(n))
+	ui.toast("存好了：存档 %d" % n)
+	return true
+
+
+# 选一个存档读。返回存档文件，没选返回 ""
+func _pick_load() -> String:
+	var i: int = await ui.slots("读取存档", _slot_entries(0), false)
+	return GameState.slot_path(i) if i >= 0 else ""
+
+
+func _open_settings() -> void:
+	await ui.settings(_apply_setting, OS.has_feature("pc"))
+	Settings.save_cfg()
+
+
+func _apply_setting(k: String) -> void:
+	match k:
+		"volume":
+			AudioServer.set_bus_volume_db(0, linear_to_db(maxf(Settings.v.volume, 0.0001)))
+		"fullscreen":
+			if OS.has_feature("pc") and not _shots_mode:
+				DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if Settings.v.fullscreen else DisplayServer.WINDOW_MODE_WINDOWED)
+		"shadows":
+			sun.shadow_enabled = Settings.v.shadows
+		"scale":
+			get_viewport().scaling_3d_scale = Settings.v.scale
+
+
+# 转镜头：拖动和 J/L/I/K 都走这里（设置里的灵敏度、上下反转）
+func _cam_turn(dx: float, dy: float) -> void:
+	rig.turn(dx * Settings.v.cam, dy * Settings.v.cam * (-1.0 if Settings.v.invert else 1.0))
+
+
 func finish() -> void:
 	busy = true
+	await _play_epilogues()
 	GameState.erase_saved()
 	var met := []
 	for who in Cast.PEOPLE:
@@ -203,6 +346,31 @@ func finish() -> void:
 		return
 	await ui.card("毕业前三十天", lines, [["回到标题", 1]])
 	title()
+
+
+# 结局播完以后的尾声（剧本 类型：尾声）：满足条件的按文件顺序一段段播，每段前先是一张日期卡
+func _play_epilogues() -> void:
+	for ev in world.epilogues():
+		await ui.fade(true, 0.4)
+		await ui.date_card(ev.date)
+		if ev.slots.size() == 1:   # 写了 时段：就照那个时候的天色
+			state.slot = ev.slots[0]
+		ui.cinema(true)
+		enter(ev.map if ev.map != "" else state.loc)
+		_stage(ev)
+		_staged = not ev.body.is_empty() and ev.body[0].k == "cmd"
+		if _staged:
+			for who in people:
+				people[who].body.visible = who in ev.cast
+		else:
+			_frame_event(ev)
+			_wide_shot()
+		ui.fade(false, 0.6)
+		await world.run(ev, self)
+		_finish_walks()
+		ui.hide_dialog()
+		_end_talk()
+		ui.cinema(false)
 
 
 # ---------- 时段 ----------
@@ -316,13 +484,16 @@ func end_slot() -> void:
 	ui.set_controls_visible(false)
 	_pause_guide()
 	state.slot += 1
-	if state.slot > 2:
+	var next_day: bool = state.slot > 2
+	if next_day:
 		state.slot = 0
 		state.day += 1
 	if world.is_last_day_over():
 		await finish()
 		return
 	state.save()
+	if next_day and not autoplay:   # 过夜：撕掉一页日历
+		await ui.new_day(state.left() + 1, state.left())
 	await start_slot()
 
 
@@ -340,12 +511,13 @@ func roll_random() -> void:
 
 
 # spends：播完这个时段就过去了
-func run_event(ev: Dictionary, spends: bool) -> void:
+# caption：要换地方时，转场上写的那行字（一起度过时"放学后，你和小满一起去了操场。"）
+func run_event(ev: Dictionary, spends: bool, caption := "") -> void:
 	busy = true
 	ui.set_controls_visible(false)
 	ui.cinema(true)
 	if ev.map != "" and ev.map != state.loc:
-		await ui.wipe(func(): enter(ev.map))
+		await ui.wipe(func(): enter(ev.map), caption)
 	_stage(ev)
 	for who in people:
 		people[who].look.show_mark(false)
@@ -808,7 +980,7 @@ func _process(delta: float) -> void:
 		if Input.is_physical_key_pressed(KEY_K):
 			tilt += 1
 		if turn != 0 or tilt != 0:
-			rig.turn(turn * CAM_KEY_SPEED * delta, tilt * CAM_KEY_PITCH * delta)
+			_cam_turn(turn * CAM_KEY_SPEED * delta, tilt * CAM_KEY_PITCH * delta)
 	_update_guide()
 	ui.mini_info = map_info(state.loc)
 	_update_target()
@@ -902,17 +1074,21 @@ func _unhandled_input(event: InputEvent) -> void:
 	if (not busy or _piloting) and not ui.overlay_open():
 		if event is InputEventScreenDrag and event.index != ui.stick_touch() \
 				and event.position.x > get_viewport().get_visible_rect().size.x / 2:
-			rig.turn(event.relative.x * CAM_DRAG, event.relative.y * CAM_DRAG * 50)
+			_cam_turn(event.relative.x * CAM_DRAG, event.relative.y * CAM_DRAG * 50)
 			return
 		if event is InputEventMouseMotion and event.device != InputEvent.DEVICE_ID_EMULATION \
 				and event.button_mask & (MOUSE_BUTTON_MASK_LEFT | MOUSE_BUTTON_MASK_RIGHT):
-			rig.turn(event.relative.x * CAM_DRAG, event.relative.y * CAM_DRAG * 50)
+			_cam_turn(event.relative.x * CAM_DRAG, event.relative.y * CAM_DRAG * 50)
 			return
 	if not (event is InputEventKey and event.pressed and not event.echo):
 		return
 	if event.ctrl_pressed or event.meta_pressed or event.alt_pressed:
 		return
 	var key: Key = event.keycode
+	if key == KEY_ESCAPE and not ui.overlay_open():
+		pause_menu()
+		get_viewport().set_input_as_handled()
+		return
 	if ui.handle_key(key):
 		get_viewport().set_input_as_handled()
 		return
@@ -933,6 +1109,9 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _on_button(name: String) -> void:
+	if name == "menu":   # 对话里也能打开
+		pause_menu()
+		return
 	if busy or ui.overlay_open():
 		return
 	match name:
@@ -1007,11 +1186,21 @@ func talk(who: String) -> void:
 		var when: String = ["这个课间", "这个下午", "这个晚上"][state.slot]
 		if state.weekday() >= 5:
 			when = ["这个上午", "这个下午", "这个晚上"][state.slot]
-		var i: int = await ui.choose("要和%s一起度过%s吗？" % [Cast.short_name(who), when], choices)
+		# 剧本写了 邀请：就由 TA 开口约你（接着刚才闲聊的话），没写才用通用的问法
+		var invite: String = ""
+		for e in evs:
+			if e.invite != "":
+				invite = e.invite
+				break
+		var i: int
+		if invite != "":
+			i = await ui.choose(invite, choices, Cast.display_name(who))
+		else:
+			i = await ui.choose("要和%s一起度过%s吗？" % [Cast.short_name(who), when], choices)
 		if i < evs.size():
 			ui.hide_dialog()
 			_guide_mark("talk")
-			await run_event(evs[i], true)
+			await run_event(evs[i], true, _going_caption(evs[i]))
 			return
 		var decline = world.pick_decline(who, state.loc)
 		if decline:
@@ -1021,6 +1210,14 @@ func talk(who: String) -> void:
 	refresh()
 	_guide_mark("talk")
 	busy = false
+
+
+# 一起度过的事件在别的地方：转场上写"放学后，你和小满一起去了操场。"
+func _going_caption(ev: Dictionary) -> String:
+	if ev.map == "" or ev.map == state.loc or ev.cast.is_empty():
+		return ""
+	var when: String = (["课间", "放学后", "晚上"] if state.weekday() < 5 else ["上午", "下午", "晚上"])[state.slot]
+	return "%s，你和%s一起去了%s。" % [when, "、".join(ev.cast.map(func(w): return Cast.short_name(w))), Cast.PLACES[ev.map]]
 
 
 func go(to: String) -> void:
@@ -1607,6 +1804,93 @@ func _screenshot_tour(dir: String) -> void:
 	ui.atlas([{"map": "classroom", "label": "教室", "here": true, "people": ["xiaoman", "zhouye"], "marks": ["xiaoman"]}, {"map": "library", "label": "图书馆", "here": false, "people": ["tingyu"]}], map_info, "周一 · 早上")
 	await shot.call("ui_atlas")
 	ui._atlas_done.emit("")
+	get_tree().quit()
+
+
+# 菜单、存档、设置、自动播放、转场字幕、过夜挨个截图：godot --path game -- --shots=目录 --menus
+# 用的是假数据，不读写真的存档和设置
+func _screenshot_menus(dir: String) -> void:
+	DirAccess.make_dir_recursive_absolute(dir)
+	_new_game(GameState.new())
+	_shots_mode = true
+	busy = true
+	var snap := func(name: String):
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_png(dir.path_join(name + ".png"))
+	var wait := func(secs: float): await get_tree().create_timer(secs).timeout
+	enter("classroom")
+	_wide_shot()
+	await wait.call(0.6)
+	ui.card("毕业前三十天", ["（暂定名）"], [["继续游戏", 0], ["新的开始", 1], ["读取存档", 2], ["设置", 3], ["退出", 4]])
+	await wait.call(0.12)
+	await snap.call("title_enter")
+	await wait.call(0.6)
+	await snap.call("title")
+	ui.handle_key(KEY_DOWN)
+	ui.handle_key(KEY_DOWN)
+	await snap.call("title_down2")
+	ui._card_done.emit(0)
+	await wait.call(0.3)
+	rig.end_shot()
+	ui.card("暂停", ["5月4日 周一 · 早上 · 教室", "剧情里不能存档，自由走动时再存。"], [["继续", 0], ["存档", 1, false], ["读取存档", 2], ["设置", 3], ["回到标题", 4]], 0)
+	await wait.call(0.6)
+	await snap.call("pause")
+	ui.handle_key(KEY_DOWN)
+	await snap.call("pause_skip_disabled")
+	ui.handle_key(KEY_ESCAPE)
+	await wait.call(0.3)
+	var img := get_viewport().get_texture().get_image()
+	img.resize(256, 144, Image.INTERPOLATE_BILINEAR)
+	var tex := ImageTexture.create_from_image(img)
+	var entries := [{"name": "自动存档", "empty": false, "date": "5月6日 周三 · 下午", "place": "天台", "at": "2026-12-24 15:02"},
+		{"name": "存档 1", "empty": false, "date": "5月4日 周一 · 早上", "place": "教室", "at": "2026-12-24 14:40", "thumb": tex}]
+	for n in range(2, 7):
+		entries.append({"name": "存档 %d" % n, "empty": true})
+	ui.slots("读取存档", entries, false)
+	await wait.call(0.5)
+	await snap.call("load")
+	ui._slots_done.emit(-1)
+	await wait.call(0.3)
+	ui.slots("存档", entries.slice(1), true)
+	await wait.call(0.4)
+	ui.handle_key(KEY_ENTER)   # 第一格有内容：要再点一下才覆盖
+	await snap.call("save_armed")
+	ui._slots_done.emit(-1)
+	await wait.call(0.3)
+	var keep := Settings.v.duplicate()
+	ui.settings(func(_k): pass, true)
+	await wait.call(0.4)
+	ui.handle_key(KEY_DOWN)
+	ui.handle_key(KEY_RIGHT)
+	await snap.call("settings")
+	ui._settings_done.emit()
+	Settings.v = keep
+	await wait.call(0.3)
+	ui.set_auto(true)
+	ui.say("林小满", "早呀。数学卷子别忘了交。")
+	await wait.call(0.8)
+	await snap.call("auto_on")
+	await wait.call(2.0)
+	await snap.call("auto_next")   # 停够了自动翻到下一句（对话框收起来了）
+	ui.set_auto(false)
+	ui.hide_dialog()
+	ui.wipe(func(): enter("playground"), "放学后，你和小满一起去了操场。")
+	await wait.call(0.7)
+	await snap.call("caption")
+	await wait.call(1.4)
+	ui.new_day(29, 28)
+	await wait.call(0.5)
+	await snap.call("night_1")
+	await wait.call(0.55)
+	await snap.call("night_2")
+	await wait.call(0.6)
+	await snap.call("night_3")
+	await wait.call(1.2)
+	ui.date_card("七月 · 高考后")
+	await wait.call(1.2)
+	await snap.call("date_card")
+	await wait.call(1.6)
+	print("菜单截图：好了")
 	get_tree().quit()
 
 

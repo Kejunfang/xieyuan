@@ -18,6 +18,30 @@ func _initialize() -> void:
 	_run.call_deferred()
 
 
+func _check_slots() -> void:
+	var real := GameState.save_path
+	GameState.save_path = "user://_test_saves/save.json"
+	DirAccess.make_dir_recursive_absolute("user://_test_saves")
+	var s = GameState.new()
+	s.day = 12
+	s.slot = 2
+	s.loc = "rooftop"
+	s.add_flag("trio")
+	s.save(GameState.slot_path(3))
+	s.save()
+	var d := GameState.peek(GameState.slot_path(3))
+	_ok(d.get("at", "") != "", "存档里没有存档时间")
+	var back = GameState.load_saved(GameState.slot_path(3))
+	_ok(back != null and back.day == 12 and back.slot == 2 and back.loc == "rooftop" and back.has_flag("trio"), "存档位 3 读出来和存进去的不一样")
+	_ok(GameState.load_saved() != null, "自动存档读不出来")
+	_ok(GameState.peek(GameState.slot_path(4)).is_empty(), "空的存档位不该读出东西")
+	_ok(GameState.slot_path(3).begins_with("user://_test_saves/"), "手动存档没有跟着自动存档放在同一个文件夹")
+	for f in DirAccess.get_files_at("user://_test_saves"):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path("user://_test_saves/" + f))
+	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://_test_saves"))
+	GameState.save_path = real
+
+
 func _ok(cond: bool, msg: String) -> void:
 	if not cond:
 		failures += 1
@@ -30,6 +54,9 @@ func _run() -> void:
 		if f.ends_with(".gd"):
 			var sc = load("res://scripts/" + f)
 			_ok(sc != null and sc.can_instantiate(), "scripts/%s 编译不过，游戏打不开（错误信息在上面）" % f)
+
+	print("0b. 存档位：存进去、读出来一样（放在临时文件夹，不碰真存档）")
+	_check_slots()
 
 	var story = Parser.new()
 	story.load_dir("res://story")

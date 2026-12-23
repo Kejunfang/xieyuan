@@ -3,12 +3,12 @@ extends CanvasLayer
 
 const Cast := preload("res://scripts/cast.gd")
 const Places := preload("res://scripts/places.gd")
+const Settings := preload("res://scripts/settings.gd")
 
 signal advanced
 signal picked(index: int)
 signal button(name: String)   # "map" "phone" "time" "act" "skip_guide"
 
-const CHAR_PER_SEC := 38.0
 # 新外观：白纸、校服藏青、批改红。（手机、大地图、横幅、标题还是旧的配色，以后一起换）
 const PAPER := Color("#ffffff")
 const INK := Color("#1c2747")
@@ -53,6 +53,9 @@ var _typing := false
 var _waiting := false
 var _choice_buttons: Array[Button] = []
 var _choice_sel := 0
+var auto := false            # 自动播放：一句话打完，停一会儿自动下一句（遇到选项停下）
+var _auto_t := 0.0
+var _auto_btn: Button
 
 var _banner: Control
 var _toast_box: VBoxContainer
@@ -62,6 +65,9 @@ var _wipe: ColorRect
 var _fade: ColorRect
 var _rotate: Control
 var _bars: Array[ColorRect] = []   # 过场时上下的黑边
+var _cine := false                 # 正在过场（HUD 收起来了）
+var _cine_menu: Button             # 过场时右上角黑边里的"菜单"（手机上没有 Esc）
+var _banner_on := false
 var _guide: PanelContainer
 var _guide_step: Label
 var _guide_text: Label
@@ -238,6 +244,7 @@ func _build_hud() -> void:
 	_phone_badge.visible = false
 	phone.add_child(_phone_badge)
 	btns.add_child(_icon_button("time", "时间", "T"))
+	btns.add_child(_icon_button("menu", "菜单", "Esc"))
 
 	# 右下角小地图
 	_mini = Control.new()
@@ -403,6 +410,9 @@ func _icon_button(id: String, tip: String, key: String) -> Button:
 			"phone":
 				b.draw_rect(Rect2(o + Vector2(-8, -13), Vector2(16, 27)), INK, false, 2.0)
 				b.draw_line(o + Vector2(-3, 10), o + Vector2(3, 10), INK, 2.0)
+			"menu":   # 三道横线
+				for i in 3:
+					b.draw_line(o + Vector2(-12, -8 + i * 8), o + Vector2(12, -8 + i * 8), INK, 2.2)
 			"time":
 				b.draw_arc(o, 12.5, 0, TAU, 32, INK, 2.0, true)
 				b.draw_polyline(PackedVector2Array([o + Vector2(0, -7), o, o + Vector2(5, 3)]), INK, 2.0, true)
@@ -443,12 +453,21 @@ func _process(delta: float) -> void:
 		_ring_t = minf(1.0, _ring_t + delta * 2.2)
 	_cal_ring.queue_redraw()
 	_next.visible = _dialog.visible and _waiting and not _typing
+	# 自动播放：这句打完了、没有选项、没开着别的界面，就数着时间往下走
+	if auto and _next.visible and _overlay == null and _choice_buttons.is_empty() and not _skippable:
+		_auto_t += delta
+		if _auto_t >= Settings.v.auto_wait + 0.06 * _line.text.length():
+			_auto_t = 0.0
+			advance()
+	else:
+		_auto_t = 0.0
 	if _next.visible:
 		_next.queue_redraw()
 	# 对话和全屏界面打开时，小地图和右上角按钮让位
 	var calm := not _dialog.visible and _overlay == null
 	_mini.visible = calm
 	_hud_buttons.visible = _overlay == null
+	_cine_menu.visible = _cine and _overlay == null and not transition_playing() and DisplayServer.is_touchscreen_available()
 	if _hud.visible and _mini.visible:
 		_mini.queue_redraw()
 	if _overlay and _overlay.has_meta("map_canvas"):
@@ -583,6 +602,15 @@ func _build_dialog() -> void:
 		var y := 2.0 + 3.0 * sin(Time.get_ticks_msec() / 180.0)
 		_next.draw_colored_polygon(PackedVector2Array([Vector2(6, y - 10), Vector2(24, y - 10), Vector2(15, y + 2)]), RED))
 	deco.add_child(_next)
+	# 右上角骑在边上的"自动"按钮（和左边的名牌对称）。键盘 A 也能切换
+	_auto_btn = _button("", func(): set_auto(not auto), 15)
+	_auto_btn.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	_auto_btn.offset_left = -112
+	_auto_btn.offset_right = 10
+	_auto_btn.offset_top = -52
+	_auto_btn.offset_bottom = -18
+	deco.add_child(_auto_btn)
+	set_auto(false)
 
 	_choices = VBoxContainer.new()
 	_anchor(_choices, Control.PRESET_CENTER_BOTTOM, Vector2(-380, -216), Vector2(760, 0))
@@ -601,6 +629,18 @@ func _on_resize() -> void:
 	_choices.offset_right = minf(380, w / 2)
 	if _rotate:
 		_rotate.visible = vs.y > vs.x * 1.05
+
+
+func set_auto(on: bool) -> void:
+	auto = on
+	var st := _sheet(RED if on else PAPER, SLANT, false)
+	st.border_color = RULE
+	st.set_border_width_all(0 if on else 1)
+	for k in ["normal", "hover", "pressed"]:
+		_auto_btn.add_theme_stylebox_override(k, st)
+	for k in ["font_color", "font_hover_color", "font_pressed_color"]:
+		_auto_btn.add_theme_color_override(k, PAPER if on else INK_DIM)
+	_auto_btn.text = ("自动中" if on else "自动") + ("" if DisplayServer.is_touchscreen_available() else "  A")
 
 
 # 名牌：谁在说话。旁白没有名牌
@@ -624,7 +664,7 @@ func say(speaker: String, text: String) -> void:
 	while _typing and _line.visible_characters < total:
 		await get_tree().process_frame
 		t += get_process_delta_time()
-		_line.visible_characters = int(t * CHAR_PER_SEC)
+		_line.visible_characters = int(t * Settings.v.text_speed)
 	_typing = false
 	_line.visible_characters = -1
 	if _waiting:
@@ -720,6 +760,10 @@ func handle_key(key: Key) -> bool:
 	if _overlay:
 		_overlay_key.call(key)
 		return true
+	if not _anim_skip.is_empty():   # 过夜动画：空格跳过
+		if key in [KEY_SPACE, KEY_ENTER, KEY_KP_ENTER, KEY_F]:
+			_anim_skip[0] = true
+		return true
 	if _choice_buttons.size() > 0:
 		match key:
 			KEY_UP, KEY_W:
@@ -728,6 +772,8 @@ func handle_key(key: Key) -> bool:
 				_select_choice((_choice_sel + 1) % _choice_buttons.size())
 			KEY_SPACE, KEY_ENTER, KEY_KP_ENTER, KEY_F:
 				_pick(_choice_sel)
+			KEY_A:
+				set_auto(not auto)
 			_:
 				var n := key - KEY_1
 				if n >= 0 and n < _choice_buttons.size():
@@ -736,6 +782,8 @@ func handle_key(key: Key) -> bool:
 	if _skippable or (_dialog.visible and _waiting):
 		if key in [KEY_SPACE, KEY_ENTER, KEY_KP_ENTER, KEY_F]:
 			advance()
+		elif key == KEY_A and _dialog.visible:
+			set_auto(not auto)
 		return true
 	return false
 
@@ -762,6 +810,16 @@ func _build_misc() -> void:
 		_root.add_child(bar)
 		_root.move_child(bar, _tap.get_index())   # 在对话框后面
 		_bars.append(bar)
+
+	_cine_menu = _button("菜单", func(): button.emit("menu"), 16)
+	_anchor(_cine_menu, Control.PRESET_TOP_RIGHT, Vector2(-104, 12), Vector2(88, 38))
+	var cm := _sheet(Color(PAPER, 0.15), SLANT, false)
+	for k in ["normal", "hover", "pressed"]:
+		_cine_menu.add_theme_stylebox_override(k, cm)
+	for k in ["font_color", "font_hover_color", "font_pressed_color"]:
+		_cine_menu.add_theme_color_override(k, PAPER)
+	_cine_menu.visible = false
+	_root.add_child(_cine_menu)
 
 	_wipe = ColorRect.new()
 	_wipe.color = RED
@@ -814,6 +872,7 @@ func toast(text: String, secs := 2.4) -> void:
 
 # 换时段时从左边划过的横幅，约 1.5 秒，点一下可以跳过
 func banner(top: String, main: String) -> void:
+	_banner_on = true
 	var dim := ColorRect.new()
 	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
 	dim.color = Color(0.04, 0.03, 0.08, 0)
@@ -851,10 +910,17 @@ func banner(top: String, main: String) -> void:
 	out.tween_property(bar, "position:x", vs.x + 40, 0.3).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
 	await out.finished
 	dim.queue_free()
+	_banner_on = false
 
 
-# 一道斜色块划过屏幕；mid 在盖满屏幕时调用（这时换地图）
-func wipe(mid: Callable) -> void:
+# 横幅、转场、过夜动画正在播：这时不开暂停菜单（下面的流程还在往下走）
+func transition_playing() -> bool:
+	return _banner_on or _wipe.visible or not _anim_skip.is_empty()
+
+
+# 一道斜色块划过屏幕；mid 在盖满屏幕时调用（这时换地图）。
+# caption：盖满时停一下，写一行字（"放学后，你和小满一起去了操场。"）
+func wipe(mid: Callable, caption := "") -> void:
 	var vs := get_viewport().get_visible_rect().size
 	_wipe.size = Vector2(vs.x + 200, vs.y)
 	_wipe.position = Vector2(-vs.x - 240, 0)
@@ -863,15 +929,28 @@ func wipe(mid: Callable) -> void:
 	tw.tween_property(_wipe, "position:x", -100.0, 0.28).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	await tw.finished
 	mid.call()
-	await get_tree().create_timer(0.08).timeout
+	var cap: Label = null
+	if caption != "":
+		cap = _label(caption, 30, PAPER)
+		_bold(cap)
+		cap.set_anchors_preset(Control.PRESET_FULL_RECT)
+		cap.offset_left = 100   # 色块比屏幕宽 200，盖满时左边 100 在屏幕外
+		cap.offset_right = -100
+		cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		cap.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		_wipe.add_child(cap)
+	await get_tree().create_timer(1.4 if cap else 0.08).timeout
 	var tw2 := create_tween()
 	tw2.tween_property(_wipe, "position:x", vs.x + 60, 0.32).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
 	await tw2.finished
 	_wipe.visible = false
+	if cap:
+		cap.queue_free()
 
 
 # 过场：上下黑边滑进来，别的界面收起来
 func cinema(on: bool) -> void:
+	_cine = on
 	_hud.visible = not on
 	var tw := create_tween().set_parallel()
 	tw.tween_property(_bars[0], "offset_bottom", 62.0 if on else 0.0, 0.45).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
@@ -1520,19 +1599,22 @@ func _calendar_cell(d: int, today: bool, past: bool, school: String, festival: S
 	return v
 
 
-# 全屏卡片（标题、结尾）。buttons: [[文字, 值]]，返回被点的值
+# 全屏卡片（标题、暂停菜单、结尾）。buttons: [[文字, 值]]，第三项写 false 是灰掉不能点的。
+# ↑↓ 选、回车确定，返回被点的值；按 Esc 返回 cancel（不写就是 Esc 不管用）
 signal _card_done(value)
 
 
-func card(title: String, lines: Array, buttons: Array):
-	# 左边一张斜切的白纸，右边露出后面的场景
+func card(title: String, lines: Array, buttons: Array, cancel = null):
+	# 左边一张斜切的白纸（从左边滑出来），右边露出后面的场景
+	var grow := [0.0]
 	var bg := Control.new()
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	bg.draw.connect(func():
 		var w := bg.size.x * 0.5
 		var h := bg.size.y
-		bg.draw_colored_polygon(PackedVector2Array([Vector2(0, 0), Vector2(w, 0), Vector2(w - h * SLANT, h), Vector2(0, h)]), Color(PAPER, 0.96))
-		bg.draw_colored_polygon(PackedVector2Array([Vector2(w + 12, 0), Vector2(w + 22, 0), Vector2(w + 22 - h * SLANT, h), Vector2(w + 12 - h * SLANT, h)]), RED))
+		var o := Vector2(-(1.0 - grow[0]) * (w + 40), 0)
+		bg.draw_colored_polygon(PackedVector2Array([o, o + Vector2(w, 0), o + Vector2(w - h * SLANT, h), o + Vector2(0, h)]), Color(PAPER, 0.96))
+		bg.draw_colored_polygon(PackedVector2Array([o + Vector2(w + 12, 0), o + Vector2(w + 22, 0), o + Vector2(w + 22 - h * SLANT, h), o + Vector2(w + 12 - h * SLANT, h)]), RED))
 	var v := VBoxContainer.new()
 	v.set_anchors_preset(Control.PRESET_CENTER_LEFT)
 	v.offset_left = 90
@@ -1551,26 +1633,462 @@ func card(title: String, lines: Array, buttons: Array):
 	var gap := Control.new()
 	gap.custom_minimum_size = Vector2(0, 20)
 	v.add_child(gap)
-	var first: Button = null
-	for b in buttons:
+	var btns: Array[Button] = []
+	var sel := [-1]
+	var usable := func(i: int) -> bool: return buttons[i].size() < 3 or buttons[i][2]
+	var paint := func():   # 选中的那个：藏青底、左边一道红，往外探出一点
+		for i in btns.size():
+			var on: bool = i == sel[0]
+			var st := _sheet(INK if on else PAPER, SLANT)
+			st.content_margin_left = 30
+			st.border_color = RED
+			st.border_width_left = 8 if on else 0
+			st.expand_margin_left = 14 if on else 0
+			for k in ["normal", "hover", "pressed", "disabled"]:
+				btns[i].add_theme_stylebox_override(k, st)
+			var fc := PAPER if on else (INK if usable.call(i) else Color(INK_DIM, 0.55))
+			for k in ["font_color", "font_hover_color", "font_pressed_color", "font_disabled_color"]:
+				btns[i].add_theme_color_override(k, fc)
+	for i in buttons.size():
+		var b: Array = buttons[i]
 		var btn := _button(b[0], func(): _card_done.emit(b[1]), 24)
-		btn.custom_minimum_size = Vector2(240, 58)
+		btn.custom_minimum_size = Vector2(260, 56)
 		btn.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-		var main := first == null   # 第一个是回车默认的那个，用深色
-		btn.add_theme_stylebox_override("normal", _sheet(INK if main else PAPER, SLANT))
-		btn.add_theme_stylebox_override("hover", _sheet(RED if main else PALE, SLANT))
-		btn.add_theme_stylebox_override("pressed", _sheet(RED, SLANT))
-		if main:
-			btn.add_theme_color_override("font_color", PAPER)
-			btn.add_theme_color_override("font_hover_color", PAPER)
-		btn.add_theme_color_override("font_pressed_color", PAPER)
+		btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		btn.disabled = not usable.call(i)
+		btn.mouse_entered.connect(func():
+			if usable.call(i):
+				sel[0] = i
+				paint.call())
 		v.add_child(btn)
-		if first == null:
-			first = btn
+		btns.append(btn)
+		if sel[0] < 0 and usable.call(i):
+			sel[0] = i
+	paint.call()
+	var step := func(d: int):
+		var i: int = sel[0]
+		for _n in btns.size():
+			i = (i + d + btns.size()) % btns.size()
+			if usable.call(i):
+				break
+		sel[0] = i
+		paint.call()
 	var on_key := func(key: Key):
-		if key in [KEY_ENTER, KEY_KP_ENTER, KEY_SPACE, KEY_F]:
-			_card_done.emit(buttons[0][1])
+		match key:
+			KEY_UP, KEY_W:
+				step.call(-1)
+			KEY_DOWN, KEY_S:
+				step.call(1)
+			KEY_ENTER, KEY_KP_ENTER, KEY_SPACE, KEY_F:
+				if sel[0] >= 0:
+					_card_done.emit(buttons[sel[0]][1])
+			KEY_ESCAPE:
+				if cancel != null:
+					_card_done.emit(cancel)
 	_open_overlay(bg, on_key)
+	# 进场：纸从左边滑出来，字和按钮一个接一个淡进来
+	var tw := bg.create_tween().set_parallel()
+	tw.tween_method(func(t: float): grow[0] = t; bg.queue_redraw(), 0.0, 1.0, 0.32).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	v.modulate.a = 0.0
+	tw.tween_property(v, "modulate:a", 1.0, 0.25).set_delay(0.1)
+	tw.tween_property(v, "offset_left", 90.0, 0.35).from(40.0).set_delay(0.1).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	for i in btns.size():
+		btns[i].modulate.a = 0.0
+		tw.tween_property(btns[i], "modulate:a", 1.0, 0.18).set_delay(0.2 + 0.05 * i)
 	var value = await _card_done
-	_close_overlay()
+	await _leave(bg)
 	return value
+
+
+# 全屏界面退场：淡出一下再关，切到下一个界面时不会一闪
+func _leave(node: Control) -> void:
+	_overlay_key = func(_k): pass
+	var out := node.create_tween()
+	out.tween_property(node, "modulate:a", 0.0, 0.12)
+	await out.finished
+	_close_overlay()
+
+
+# ---------- 存档、读档 ----------
+signal _slots_done(index: int)
+
+
+# entries：每个存档位一项 {name, empty, date, place, at, thumb（Texture2D，可以没有）}。返回点的是第几项，-1 = 返回。
+# saving：存档时空格子也能点；已经有内容的格子要再点一下才覆盖。读档时空格子点不了
+func slots(heading: String, entries: Array, saving: bool) -> int:
+	var bg := ColorRect.new()
+	bg.color = DESK
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	bg.draw.connect(func():   # 方格纸
+		for i in int(bg.size.x / 40) + 1:
+			bg.draw_line(Vector2(i * 40, 0), Vector2(i * 40, bg.size.y), Color(RULE, 0.5), 1.0)
+		for i in int(bg.size.y / 40) + 1:
+			bg.draw_line(Vector2(0, i * 40), Vector2(bg.size.x, i * 40), Color(RULE, 0.5), 1.0))
+	var col := VBoxContainer.new()
+	col.set_anchors_preset(Control.PRESET_FULL_RECT)
+	col.offset_left = 40
+	col.offset_right = -40
+	col.offset_top = 26
+	col.offset_bottom = -26
+	col.add_theme_constant_override("separation", 18)
+	bg.add_child(col)
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 16)
+	col.add_child(head)
+	var t := _label(heading, 36, INK)
+	_bold(t, 0.9)
+	head.add_child(t)
+	var hint := _label("点一个格子%s，或用方向键选、回车确定" % ("存进去" if saving else "读档"), 16, INK_DIM)
+	hint.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(hint)
+	head.add_child(_button("返回 Esc", func(): _slots_done.emit(-1), 17))
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 18)
+	grid.add_theme_constant_override("v_separation", 14)
+	grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	col.add_child(grid)
+
+	var cells: Array[Button] = []
+	var names: Array[Label] = []
+	var sel := [0]
+	var armed := [-1]   # 存档时第一次点了有内容的格子：再点一下才覆盖
+	var paint := func():
+		for i in cells.size():
+			var on: bool = i == sel[0]
+			var st := _sheet(INK if on else PAPER, 0.0)
+			st.border_color = RED
+			st.border_width_left = 8 if on else 0
+			st.content_margin_left = 14
+			for k in ["normal", "hover", "pressed", "disabled"]:
+				cells[i].add_theme_stylebox_override(k, st)
+			for c in cells[i].find_children("*", "Label", true, false):
+				var role: String = c.get_meta("role", "")
+				var colr := (PAPER if on else INK) if role == "date" else (RED if role == "name" else (Color(PAPER, 0.75) if on else INK_DIM))
+				c.add_theme_color_override("font_color", colr)
+			names[i].text = "再点一下覆盖这个存档" if armed[0] == i else entries[i].name
+	var press := func(i: int):
+		var e: Dictionary = entries[i]
+		if e.empty and not saving:
+			return
+		if saving and not e.empty and armed[0] != i:
+			armed[0] = i
+			sel[0] = i
+			paint.call()
+			return
+		_slots_done.emit(i)
+	for i in entries.size():
+		var e: Dictionary = entries[i]
+		var b := Button.new()
+		b.focus_mode = Control.FOCUS_NONE
+		b.custom_minimum_size = Vector2(0, 126)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.pressed.connect(func(): press.call(i))
+		b.mouse_entered.connect(func(): sel[0] = i; paint.call())
+		var row := HBoxContainer.new()
+		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.set_anchors_preset(Control.PRESET_FULL_RECT)
+		row.offset_left = 18
+		row.offset_top = 9
+		row.offset_bottom = -9
+		row.add_theme_constant_override("separation", 18)
+		b.add_child(row)
+		var pic := TextureRect.new()
+		pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		pic.custom_minimum_size = Vector2(192, 108)
+		pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		pic.texture = e.get("thumb")
+		pic.draw.connect(func():   # 没有截图（自动存档、空格子）：画一块底色，空的写"空"
+			if pic.texture == null:
+				pic.draw_rect(Rect2(Vector2.ZERO, pic.size), PALE)
+				var f := pic.get_theme_default_font()
+				pic.draw_string(f, Vector2(0, pic.size.y / 2 + 9), "空" if e.empty else e.get("place", ""), HORIZONTAL_ALIGNMENT_CENTER, pic.size.x, 24, INK_DIM if e.empty else INK))
+		row.add_child(pic)
+		var info := VBoxContainer.new()
+		info.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		info.alignment = BoxContainer.ALIGNMENT_CENTER
+		info.add_theme_constant_override("separation", 2)
+		row.add_child(info)
+		var nl := _label(e.name, 15, RED)
+		nl.set_meta("role", "name")
+		_bold(nl)
+		info.add_child(nl)
+		names.append(nl)
+		var dl := _label("（空）" if e.empty else e.date, 25, INK)
+		dl.set_meta("role", "date")
+		_bold(dl)
+		info.add_child(dl)
+		if not e.empty:
+			info.add_child(_label("%s　%s" % [e.get("place", ""), e.get("at", "")], 16, INK_DIM))
+		grid.add_child(b)
+		cells.append(b)
+		b.modulate.a = 0.0
+		b.create_tween().tween_property(b, "modulate:a", 1.0, 0.18).set_delay(0.04 * i)
+	paint.call()
+	var on_key := func(key: Key):
+		var n := cells.size()
+		match key:
+			KEY_LEFT, KEY_A:
+				sel[0] = maxi(sel[0] - 1, 0)
+			KEY_RIGHT, KEY_D:
+				sel[0] = mini(sel[0] + 1, n - 1)
+			KEY_UP, KEY_W:
+				sel[0] = maxi(sel[0] - 2, 0) if sel[0] >= 2 else sel[0]
+			KEY_DOWN, KEY_S:
+				sel[0] = sel[0] + 2 if sel[0] + 2 < n else sel[0]
+			KEY_ENTER, KEY_KP_ENTER, KEY_SPACE, KEY_F:
+				press.call(sel[0])
+				return
+			KEY_ESCAPE:
+				_slots_done.emit(-1)
+				return
+		if armed[0] != sel[0]:
+			armed[0] = -1
+		paint.call()
+	_open_overlay(bg, on_key)
+	var i: int = await _slots_done
+	await _leave(bg)
+	return i
+
+
+# ---------- 设置 ----------
+signal _settings_done
+
+
+# 改了马上生效（每改一项调一次 changed(键)），关掉时由调用的人存起来。pc：电脑版才有"全屏"
+func settings(changed: Callable, pc: bool) -> void:
+	var rows := [
+		["volume", "音乐音量", 0.0, 1.0, 0.05, func(x): return "%d%%" % roundi(x * 100)],
+		["text_speed", "文字速度", 15.0, 90.0, 1.0, func(x): return "慢" if x < 30 else ("快" if x > 55 else "中")],
+		["auto_wait", "自动播放的停顿", 0.3, 3.0, 0.1, func(x): return "%.1f 秒" % x],
+		["cam", "镜头转动速度", 0.3, 2.5, 0.1, func(x): return "×%.1f" % x],
+		["invert", "镜头上下反过来"],
+		["shadows", "影子"],
+		["scale", "画面清晰度", 0.5, 1.0, 0.05, func(x): return "%d%%" % roundi(x * 100)],
+	]
+	if pc:
+		rows.insert(4, ["fullscreen", "全屏"])
+	var bg := ColorRect.new()
+	bg.color = Color(DESK, 0.97)
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	var col := VBoxContainer.new()
+	_anchor(col, Control.PRESET_CENTER, Vector2(-380, -300), Vector2(760, 600))
+	col.add_theme_constant_override("separation", 10)
+	bg.add_child(col)
+	var head := HBoxContainer.new()
+	col.add_child(head)
+	var t := _label("设置", 36, INK)
+	_bold(t, 0.9)
+	t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(t)
+	head.add_child(_button("好了 Esc", func(): _settings_done.emit(), 17))
+	col.add_child(_label("↑↓ 选，←→ 调，回车切换开关", 15, INK_DIM))
+
+	var lines: Array[PanelContainer] = []
+	var ctrls := []   # 每一行的滑条或开关按钮
+	var vals: Array[Label] = []
+	var sel := [0]
+	var paint := func():
+		for i in lines.size():
+			var st := _sheet(PAPER if i == sel[0] else Color(PAPER, 0.55), 0.0, i == sel[0])
+			st.border_color = RED
+			st.border_width_left = 6 if i == sel[0] else 0
+			lines[i].add_theme_stylebox_override("panel", st)
+	var put := func(i: int):   # 把现在的值写到右边
+		var r: Array = rows[i]
+		var x = Settings.v[r[0]]
+		if r.size() > 2:
+			vals[i].text = r[5].call(x)
+		else:
+			ctrls[i].text = "开" if x else "关"
+			var on_style := _sheet(INK if x else PAPER, SLANT, false)
+			for k in ["normal", "hover", "pressed"]:
+				ctrls[i].add_theme_stylebox_override(k, on_style)
+			for k in ["font_color", "font_hover_color", "font_pressed_color"]:
+				ctrls[i].add_theme_color_override(k, PAPER if x else INK)
+	var set_to := func(i: int, x):
+		Settings.v[rows[i][0]] = x
+		put.call(i)
+		changed.call(rows[i][0])
+	for i in rows.size():
+		var r: Array = rows[i]
+		var line := PanelContainer.new()
+		line.mouse_entered.connect(func(): sel[0] = i; paint.call())
+		col.add_child(line)
+		lines.append(line)
+		var hb := HBoxContainer.new()
+		hb.add_theme_constant_override("separation", 16)
+		line.add_child(hb)
+		var nm := _label(r[1], 21, INK)
+		nm.custom_minimum_size = Vector2(220, 0)
+		hb.add_child(nm)
+		var val := _label("", 19, RED)
+		if r.size() > 2:
+			var sl := HSlider.new()
+			sl.min_value = r[2]
+			sl.max_value = r[3]
+			sl.step = r[4]
+			sl.value = Settings.v[r[0]]
+			sl.focus_mode = Control.FOCUS_NONE
+			sl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			sl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			var track := StyleBoxFlat.new()
+			track.bg_color = RULE
+			track.content_margin_top = 3
+			track.content_margin_bottom = 3
+			sl.add_theme_stylebox_override("slider", track)
+			var filled := track.duplicate()
+			filled.bg_color = RED
+			sl.add_theme_stylebox_override("grabber_area", filled)
+			sl.add_theme_stylebox_override("grabber_area_highlight", filled)
+			sl.value_changed.connect(func(x): set_to.call(i, x))
+			hb.add_child(sl)
+			ctrls.append(sl)
+			val.custom_minimum_size = Vector2(80, 0)
+			hb.add_child(val)
+		else:
+			var gap := Control.new()
+			gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			hb.add_child(gap)
+			var tb := _button("", func(): set_to.call(i, not Settings.v[r[0]]), 19)
+			tb.custom_minimum_size = Vector2(96, 40)
+			hb.add_child(tb)
+			ctrls.append(tb)
+		vals.append(val)
+		put.call(i)
+	paint.call()
+	var on_key := func(key: Key):
+		var r: Array = rows[sel[0]]
+		match key:
+			KEY_UP, KEY_W:
+				sel[0] = (sel[0] + rows.size() - 1) % rows.size()
+			KEY_DOWN, KEY_S:
+				sel[0] = (sel[0] + 1) % rows.size()
+			KEY_LEFT, KEY_A, KEY_RIGHT, KEY_D:
+				var d := -1.0 if key in [KEY_LEFT, KEY_A] else 1.0
+				if r.size() > 2:
+					ctrls[sel[0]].value += d * r[4]
+				else:
+					set_to.call(sel[0], d > 0)
+			KEY_ENTER, KEY_KP_ENTER, KEY_SPACE, KEY_F:
+				if r.size() <= 2:
+					set_to.call(sel[0], not Settings.v[r[0]])
+			KEY_ESCAPE:
+				_settings_done.emit()
+		paint.call()
+	_open_overlay(bg, on_key)
+	await _settings_done
+	await _leave(bg)
+
+
+# ---------- 过夜 ----------
+const NIGHT := Color("#141c36")
+const DAWN := Color("#e3ebf7")   # 清晨的淡蓝（从藏青过来不会经过发灰的颜色）
+
+
+# 一天结束：撕历放大到屏幕中间，天从夜里的藏青慢慢变成早上的颜色，撕掉一页露出明天。约 2.5 秒，点一下（或按空格）跳过。
+# 播完屏幕是黑的（_fade 盖着），接着由 start_slot 亮起来
+func new_day(old_left: int, new_left: int) -> void:
+	var bg := ColorRect.new()
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	bg.color = Color(NIGHT, 0.0)
+	_root.add_child(bg)
+	var skip := [false]
+	bg.gui_input.connect(func(e): if e is InputEventMouseButton and e.pressed: skip[0] = true)
+	_anim_skip = skip
+	var vs := get_viewport().get_visible_rect().size
+	var pages := []
+	for left in [new_left, old_left]:   # 后加的盖在上面：先看到的是今天
+		var pg := _day_page(left)
+		pg.modulate.a = 0.0
+		bg.add_child(pg)
+		pg.size = pg.get_combined_minimum_size().max(Vector2(300, 380))
+		pg.position = vs / 2 - pg.size / 2
+		pages.append(pg)
+	var top: Control = pages[1]
+	var tw := create_tween().set_parallel()
+	tw.tween_property(bg, "color:a", 1.0, 0.3)
+	for pg in pages:
+		tw.tween_property(pg, "modulate:a", 1.0, 0.3)
+		tw.tween_property(pg, "scale", Vector2.ONE, 0.35).from(Vector2(0.85, 0.85)).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	await _anim_wait(0.75, skip)
+	# 撕下来：绕左上角转着往右下掉，同时天亮起来
+	var tear := create_tween().set_parallel()
+	tear.tween_property(top, "rotation", 0.55, 0.7).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tear.tween_property(top, "position", top.position + Vector2(160, vs.y * 0.9), 0.7).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tear.tween_property(top, "modulate:a", 0.0, 0.7).set_delay(0.2)
+	tear.tween_property(bg, "color", DAWN, 1.2)
+	await _anim_wait(1.5, skip)
+	_fade.color.a = 1.0
+	var out := create_tween()
+	out.tween_property(bg, "modulate:a", 0.0, 0.25)
+	await out.finished
+	tw.kill()
+	tear.kill()
+	bg.queue_free()
+	_anim_skip = []
+
+
+var _anim_skip := []   # 正在播的动画能不能被空格跳过（[false]：还没跳过）
+
+
+func _anim_wait(secs: float, skip: Array) -> void:
+	var t := 0.0
+	while t < secs and not skip[0]:
+		await get_tree().process_frame
+		t += get_process_delta_time()
+
+
+# 一页撕历：上面一道红色装订边，大大的天数，下面是日期和这天学校里的事
+func _day_page(left: int) -> PanelContainer:
+	var pg := PanelContainer.new()
+	var st := _sheet(PAPER)
+	st.content_margin_left = 0
+	st.content_margin_right = 0
+	st.content_margin_top = 0
+	st.content_margin_bottom = 26
+	pg.add_theme_stylebox_override("panel", st)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 0)
+	pg.add_child(v)
+	var bind := ColorRect.new()
+	bind.color = RED
+	bind.custom_minimum_size = Vector2(300, 28)
+	v.add_child(bind)
+	var n := _label(str(left), 150, INK)
+	_bold(n, 1.2)
+	n.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(n)
+	var u := _label("天后毕业", 22, INK_DIM)
+	u.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(u)
+	var md: Array = Cast.date_of(left)
+	var d := _label("%s %s" % [Cast.date_text(left), Cast.WEEK[(30 - left) % 7]], 28, INK)   # 和 game_state.gd 的 weekday() 一样：第 30 天是周一
+	_bold(d)
+	d.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(d)
+	var note: String = Cast.SCHOOL_DAYS.get(md, Cast.FESTIVALS.get(md, ""))
+	var nl := _label(note, 21, RED)
+	nl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(nl)
+	return pg
+
+
+# 尾声前的日期卡：黑底上一行白字，淡进淡出
+func date_card(text: String) -> void:
+	_fade.color.a = 1.0
+	var l := _label(text, 40, PAPER)
+	_bold(l)
+	l.set_anchors_preset(Control.PRESET_FULL_RECT)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	l.modulate.a = 0.0
+	_root.add_child(l)
+	var tw := create_tween()
+	tw.tween_property(l, "modulate:a", 1.0, 0.6)
+	tw.tween_interval(1.6)
+	tw.tween_property(l, "modulate:a", 0.0, 0.5)
+	await tw.finished
+	l.queue_free()

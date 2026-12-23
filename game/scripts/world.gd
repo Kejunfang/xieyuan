@@ -6,7 +6,7 @@ const Cast := preload("res://scripts/cast.gd")
 
 const PLAYABLE_DAYS := 30     # 倒数第 30 天到第 1 天
 const RANDOM_CHANCE := 0.3    # 每个时段开始时撞上偶发事件的概率
-const ONCE_TYPES := ["固定", "同行", "偶发", "短信", "邀约"]  # 发生过就不再发生；闲聊、日常同行可以重复
+const ONCE_TYPES := ["固定", "同行", "偶发", "短信", "邀约", "尾声"]  # 发生过就不再发生；闲聊、日常同行可以重复
 
 var story   # story_parser.gd
 var state   # game_state.gd
@@ -72,6 +72,11 @@ func available(ev: Dictionary, map := "") -> bool:
 		return false
 	if not ev.weekdays.is_empty() and state.weekday() not in ev.weekdays:
 		return false
+	return _conds(ev)
+
+
+# 和日子、时段无关的那些条件：标记、看过的事件、约好的事、关系
+func _conds(ev: Dictionary) -> bool:
 	for f in ev.need:
 		if not state.has_flag(f):
 			return false
@@ -92,6 +97,11 @@ func available(ev: Dictionary, map := "") -> bool:
 
 func _of_type(t: String) -> Array:
 	return story.events.filter(func(e): return e.type == t)
+
+
+# 结局播完以后要播的尾声（按文件顺序）。这时三十天已经过完了，只看标记、看过的事件和关系
+func epilogues() -> Array:
+	return _of_type("尾声").filter(func(e): return e.id not in state.done and _conds(e))
 
 
 # 一进时段就自动播的固定剧情。学校关门了也照样播（彩排夜、毕业晚会在晚上）
@@ -147,8 +157,10 @@ func placement() -> Dictionary:
 
 
 func scheduled_place(who: String) -> String:
+	var left: int = state.left()
 	for row in story.schedule:
-		if row.who == who and row.slot == state.slot and (row.days.is_empty() or state.weekday() in row.days):
+		if row.who == who and row.slot == state.slot and (row.days.is_empty() or state.weekday() in row.days) \
+				and left <= row.from and left >= row.to:
 			return row.place
 	return ""
 

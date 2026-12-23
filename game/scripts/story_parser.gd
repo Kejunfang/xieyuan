@@ -3,12 +3,12 @@ extends RefCounted
 
 const Cast := preload("res://scripts/cast.gd")
 
-const HEADER_KEYS := ["类型", "人物", "地点", "时段", "天数", "星期", "需要", "没有", "之后", "约好", "关系", "物件", "群", "提醒"]
-const TYPES := ["固定", "同行", "偶发", "闲聊", "日常", "短信", "邀约", "下次"]
+const HEADER_KEYS := ["类型", "人物", "地点", "时段", "天数", "星期", "需要", "没有", "之后", "约好", "关系", "物件", "群", "提醒", "邀请", "日期"]
+const TYPES := ["固定", "同行", "偶发", "闲聊", "日常", "短信", "邀约", "下次", "尾声"]
 
 var events: Array = []         # 按文件里的顺序
 var by_id: Dictionary = {}
-var schedule: Array = []       # [{who, slot, place, days}]
+var schedule: Array = []       # [{who, slot, place, days, from, to}]
 var errors: Array = []         # "文件:行: 说明"
 
 var _file := ""
@@ -62,7 +62,7 @@ func parse_schedule(text: String, file := "日程.txt") -> void:
 			continue
 		var parts := Array(s.split(" ", false))
 		if parts.size() < 3:
-			_err(n, "日程要写成：人物 时段 地点 [星期…]")
+			_err(n, "日程要写成：人物 时段 地点 [星期…] [天数:18]")
 			continue
 		var who := Cast.person_id(parts[0])
 		var slot := Cast.slot_index(parts[1])
@@ -74,12 +74,22 @@ func parse_schedule(text: String, file := "日程.txt") -> void:
 		if place == "" and parts[2] != "不在":
 			_err(n, "不认识的地点：" + parts[2])
 		var days := []
+		var from := 30
+		var to := 1
 		for d in parts.slice(3):
+			var kv := _split_colon(d)
+			if kv.size() == 2 and kv[0] == "天数":   # 只在这几天（倒数第几天），比如群里说了周野那天下午在商场
+				var r: PackedStringArray = kv[1].split("-")
+				from = int(r[0])
+				to = int(r[1]) if r.size() > 1 else from
+				if from < to or to < 1 or from > 30:
+					_err(n, "天数写成 天数:18 或 天数:18-16（从大到小，倒数第几天）")
+				continue
 			var w := Cast.weekdays(d)
 			if w.is_empty():
 				_err(n, "不认识的星期：" + d)
 			days.append_array(w)
-		schedule.append({"who": who, "slot": slot, "place": place, "days": days})
+		schedule.append({"who": who, "slot": slot, "place": place, "days": days, "from": from, "to": to})
 
 
 # ---------- 剧本 ----------
@@ -127,7 +137,7 @@ func _new_event(id: String, line: int) -> Dictionary:
 	return {
 		"id": id, "type": "同行", "cast": [], "map": "", "slots": [0, 1, 2],
 		"from": 30, "to": 1, "weekdays": [], "need": [], "lack": [], "after": [], "dated": [],
-		"rel": {}, "obj": "", "group": "", "remind": "", "body": [], "file": _file, "line": line,
+		"rel": {}, "obj": "", "group": "", "remind": "", "invite": "", "date": "", "body": [], "file": _file, "line": line,
 	}
 
 
@@ -189,9 +199,17 @@ func _header(ev: Dictionary, key: String, value: String, n: int) -> void:
 			ev.group = value
 		"提醒":
 			ev.remind = value
+		"邀请":   # 问"要一起度过吗"时，由 TA 说的这一句代替通用的问法
+			ev.invite = value
+		"日期":   # 尾声前那张日期卡上的字
+			ev.date = value
 
 
 func _finish(ev: Dictionary, items: Array) -> void:
+	if ev.invite != "" and ev.type not in ["同行", "日常"]:
+		_err(ev.line, "邀请：只能写在同行、日常事件里（问要不要一起度过的时候用）")
+	if ev.type == "尾声" and ev.date == "":
+		_err(ev.line, "尾声要写 日期：（播之前那张卡片上的字，比如 七月 · 高考后）")
 	var r := _block(items, 0, items[0].indent if items.size() > 0 else 0)
 	ev.body = r[0]
 	if r[1] < items.size():
