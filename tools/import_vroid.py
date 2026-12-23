@@ -39,8 +39,9 @@ LOOK = {
                      tint={"Accessory": "#e0883a", "Bottoms": "#2c3044"}),
     "student_f": dict(hair="#3a2c26", eye="#6b4f3a", vest="#34374f", skirt=1.3, tint={"Accessory_Tie": "#9a4456"}),
     "student_m": dict(hair="#2c2622", eye="#54402f", vest="#34374f", tint={"Accessory": "#9a4456", "Bottoms": "#2c3044"}),
-    # 大壮的奶奶：先用路人女生的便服（tools/vroid/grandma.vrm 是 student_f_casual.vrm 的一份拷贝）改，白头发、矮一点、深色的开衫
-    "grandma": dict(hair="#dcd8d0", eye="#4a3a2c", skin="#f2dccb", tint={"Tops": "#8a6f7c", "Bottoms": "#3f4250"}),
+    # 大壮的奶奶（tools/vroid/grandma.vroid）：白色短发、脸上画了皱纹、盘扣外套、灰裤子。
+    # 外套原来是红的，和大壮的红 T 恤挨着坐分不清，染成酱紫（CLOTH_01 是外套，CLOTH_02 是黑袖口，不染）
+    "grandma": dict(hair="#dcd8d0", eye="#4a3a2c", skin="#f2dccb", tint={"Tops_01_CLOTH_01": "#6a4664"}),
 }
 HAIR_TRIS = 8000
 SKIRT = "_skirt"    # 临时的顶点组，记住哪些点是裙子
