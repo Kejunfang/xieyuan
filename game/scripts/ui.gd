@@ -1029,6 +1029,9 @@ func atlas(places: Array, info_for: Callable, subtitle: String) -> String:
 			h.add_child(here)
 		list.add_child(b)
 		rows.append(b)
+	var legend := _label("名字后面有「!」：有新的剧情。没有就是平常的相处。", 15, INK_DIM)
+	legend.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	right.add_child(legend)
 	var start := 0
 	for i in places.size():
 		if places[i].here:
@@ -1050,11 +1053,11 @@ func atlas(places: Array, info_for: Callable, subtitle: String) -> String:
 	return picked_map
 
 
-# ---------- 手机：通讯录 / 短信 / 日历 ----------
+# ---------- 手机：短信 / 日历 ----------
 signal _phone_done
 signal _replied(index: int)
 
-const TAB_NAMES := ["通讯录", "短信", "日历"]
+const TAB_NAMES := ["短信", "日历"]
 
 var _ph_state                        # 手机打开时的 game_state
 var _ph_title: Label
@@ -1076,7 +1079,7 @@ var _ph_sel := 0
 # 自己打开手机，关掉才返回
 func phone(state) -> void:
 	_open_phone(state)
-	_phone_show(1 if state.unread_total() > 0 else 0)
+	_phone_show(0)
 	await _phone_done
 	close_phone()
 
@@ -1099,7 +1102,7 @@ func _open_phone(state) -> void:
 	var top := HBoxContainer.new()
 	top.custom_minimum_size = Vector2(0, 40)
 	v.add_child(top)
-	_ph_back = _phone_button("← 返回", func(): _phone_show(1))
+	_ph_back = _phone_button("← 返回", func(): _phone_show(0))
 	top.add_child(_ph_back)
 	_ph_title = _label("", 21, INK)
 	_bold(_ph_title)
@@ -1152,10 +1155,20 @@ func _phone_button_style(b: Button, color: Color, font: Color, border := RULE) -
 func _phone_key(key: Key) -> void:
 	var n := key - KEY_1
 	match key:
-		KEY_UP, KEY_W:
-			_phone_select(_ph_sel - 1)
+		KEY_UP, KEY_W:   # 会话列表、回复选项：选上一个；聊天记录、日历：往上翻
+			if _ph_rows.is_empty():
+				_phone_scroll(-90)
+			else:
+				_phone_select(_ph_sel - 1)
 		KEY_DOWN, KEY_S:
-			_phone_select(_ph_sel + 1)
+			if _ph_rows.is_empty():
+				_phone_scroll(90)
+			else:
+				_phone_select(_ph_sel + 1)
+		KEY_PAGEUP:
+			_phone_scroll(-400)
+		KEY_PAGEDOWN:
+			_phone_scroll(400)
 		KEY_SPACE, KEY_ENTER, KEY_KP_ENTER, KEY_F:
 			if not _ph_rows.is_empty():
 				_ph_rows[_ph_sel].pressed.emit()
@@ -1166,16 +1179,18 @@ func _phone_key(key: Key) -> void:
 				if n >= 0 and n < _ph_rows.size():
 					_ph_rows[n].pressed.emit()
 				return
-			if n >= 0 and n < 3:
+			if n >= 0 and n < TAB_NAMES.size():
 				_phone_show(n)
 			elif key == KEY_P or (key == KEY_ESCAPE and _ph_chat == ""):
 				_phone_done.emit()
 			elif key == KEY_ESCAPE or key == KEY_BACKSPACE:
-				_phone_show(1)
-			elif key == KEY_LEFT or key == KEY_A:
-				_phone_show((_ph_tab + 2) % 3)
-			elif key == KEY_RIGHT or key == KEY_D or key == KEY_TAB:
-				_phone_show((_ph_tab + 1) % 3)
+				_phone_show(0)
+			elif key in [KEY_LEFT, KEY_A, KEY_RIGHT, KEY_D, KEY_TAB]:
+				_phone_show((_ph_tab + 1) % TAB_NAMES.size())
+
+
+func _phone_scroll(dy: int) -> void:
+	_ph_scroll.scroll_vertical += dy
 
 
 func _phone_select(i: int) -> void:
@@ -1184,6 +1199,8 @@ func _phone_select(i: int) -> void:
 	_ph_sel = posmod(i, _ph_rows.size())
 	for j in _ph_rows.size():
 		_phone_button_style(_ph_rows[j], PALE if j == _ph_sel else Color.WHITE, INK, INK if j == _ph_sel else RULE)
+	if _ph_content.is_ancestor_of(_ph_rows[_ph_sel]):
+		_ph_scroll.ensure_control_visible(_ph_rows[_ph_sel])
 
 
 func _phone_clear(title: String) -> void:
@@ -1207,53 +1224,13 @@ func _phone_show(tab: int) -> void:
 	_phone_clear(TAB_NAMES[tab])
 	_ph_content.add_theme_constant_override("separation", 8)
 	var unread: int = _ph_state.unread_total()
-	for i in 3:
+	for i in TAB_NAMES.size():
 		var b: Button = _ph_tabs.get_child(i)
-		b.text = "%d %s%s" % [i + 1, TAB_NAMES[i], "（%d）" % unread if i == 1 and unread > 0 else ""]
+		b.text = "%d %s%s" % [i + 1, TAB_NAMES[i], "（%d）" % unread if i == 0 and unread > 0 else ""]
 		_phone_button_style(b, INK if i == tab else Color.WHITE, Color.WHITE if i == tab else INK)
 	match tab:
-		0: _phone_contacts()
-		1: _phone_chats()
-		2: _phone_calendar()
-
-
-# ---- 通讯录
-func _card_box(title: String, who: String) -> VBoxContainer:
-	var p := PanelContainer.new()
-	p.add_theme_stylebox_override("panel", _panel(PAPER, 4, RULE, 1))
-	_ph_content.add_child(p)
-	var h := HBoxContainer.new()
-	h.add_theme_constant_override("separation", 12)
-	p.add_child(h)
-	h.add_child(_avatar(who, 52))
-	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 2)
-	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	h.add_child(v)
-	v.add_child(_label(title, 20, INK))
-	return v
-
-
-func _phone_contacts() -> void:
-	for who in Cast.PEOPLE:
-		var notes: Array = _ph_state.notes.get(who, [])
-		if _ph_state.rel[who] == 0 and notes.is_empty():
-			continue
-		var v := _card_box(Cast.PEOPLE[who].full, who)
-		if notes.is_empty():
-			v.add_child(_label("（还没写什么）", 17, INK_DIM))
-		for n in notes:
-			var l := _label("· " + n, 17, INK)
-			l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			v.add_child(l)
-	# 你自己的那一栏：一直是空的（只有真结局会写上一行）
-	var me := _card_box("我", "me")
-	for k in ["生日：", "喜欢的东西：", "想去的地方：", "备注："]:
-		me.add_child(_label(k, 17, INK_DIM))
-	for n in _ph_state.notes.get("me", []):
-		var l := _label("· " + n, 17, INK)
-		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		me.add_child(l)
+		0: _phone_chats()
+		1: _phone_calendar()
 
 
 # 圆角头像。群和没有模型的人用一个色块加第一个字
@@ -1486,7 +1463,7 @@ func _phone_calendar() -> void:
 	var today: Array = Cast.date_of(_ph_state.left())
 	var head := HBoxContainer.new()
 	_ph_content.add_child(head)
-	var flip := func(): _ph_month = 11 - _ph_month; _phone_show(2)   # 只有 5 月和 6 月
+	var flip := func(): _ph_month = 11 - _ph_month; _phone_show(1)   # 只有 5 月和 6 月
 	var prev := _phone_button("←", flip, 22)
 	prev.disabled = _ph_month == 5
 	head.add_child(prev)

@@ -3,6 +3,7 @@
 extends RefCounted
 
 const Places := preload("res://scripts/places.gd")
+const Cast := preload("res://scripts/cast.gd")
 const Toon := preload("res://scripts/toon.gd")
 const Scenery := preload("res://scripts/scenery.gd")
 const WINDOW := preload("res://assets/shaders/window.gdshader")
@@ -10,6 +11,7 @@ const PANE := preload("res://assets/shaders/pane.gdshader")
 
 const LAYER_WALL := 1    # 墙、楼、天花板：人和镜头都会被挡住
 const LAYER_PROP := 4    # 家具、看不见的边界：只挡人，镜头不躲
+const LAYER_SIGHT := 16  # 人能穿过、但挡视线的东西（讲台上的电脑、吊着的横幅）：镜头挑机位时看会不会挡住脸
 
 static var _models := {}
 static var _patterns := {}
@@ -21,7 +23,9 @@ static var panes: ShaderMaterial   # 楼上的窗玻璃，同上
 #   interactables: [{id, label, to, rect: Rect2(x,z), top}]
 #   lamps: [Vector3]  晚上亮灯的位置
 #   sea: 天台上远处的海（main.gd 决定哪天看得见）
-static func build(map: String, font: Font) -> Node3D:
+#   seats: [{rect: Rect2(x,z), yaws: [弧度]}]  能坐的地方，坐下的人可以朝哪几个方向（seat_yaw 用）
+# left、slot：今天是第几天（倒数）、哪个时段，黑板上的字按这个写；left = 0 不写（测试）
+static func build(map: String, font: Font, left := 0, slot := 0) -> Node3D:
 	var data: Dictionary = Places.PLACES[map]
 	var root := Node3D.new()
 	root.name = map
@@ -37,8 +41,13 @@ static func build(map: String, font: Font) -> Node3D:
 	props.collision_layer = LAYER_PROP
 	props.collision_mask = 0
 	root.add_child(props)
+	var sight := StaticBody3D.new()
+	sight.collision_layer = LAYER_SIGHT
+	sight.collision_mask = 0
+	root.add_child(sight)
 	var interactables := []
 	var lamps := []
+	var seats := []
 	_ensure_materials()
 	RenderingServer.global_shader_parameter_set("room_size", Vector3.ZERO if outdoor else Vector3(size.x, wall_h, size.y))
 
@@ -116,6 +125,10 @@ static func build(map: String, font: Font) -> Node3D:
 				top = y + bs.y
 				if solid and y < 1.2:
 					_shape(props, Vector3(fp.size.x, y + bs.y, fp.size.y), Vector3(fp.get_center().x, (y + bs.y) / 2, fp.get_center().y))
+				elif top > 0.3:
+					_shape(sight, Vector3(fp.size.x, bs.y, fp.size.y), Vector3(fp.get_center().x, y + bs.y / 2, fp.get_center().y), 0.0, false)
+				if p.get("id", "") == "blackboard" and left > 0:
+					_chalk(root, font, left, slot, Vector3(x, y, z + bs.z / 2 + 0.005), bs)
 				if p.has("text"):
 					var tl := _sign(font, p.text, 64, Color("#fff8e8"))
 					tl.billboard = BaseMaterial3D.BILLBOARD_DISABLED
@@ -141,6 +154,8 @@ static func build(map: String, font: Font) -> Node3D:
 				fp = Rect2(aabb.position.x, aabb.position.z, aabb.size.x, aabb.size.z)
 				if solid and y < 0.5 and y > -1:
 					_shape(walls if p.get("wall", false) else props, aabb.size, aabb.get_center())
+				elif y > -1 and top > 0.3:
+					_shape(sight, aabb.size, aabb.get_center(), 0.0, false)
 			"desk":
 				top = 0.75
 				_desk(b, props, x, z, r, p.get("chair", true), rng)
@@ -188,7 +203,7 @@ static func build(map: String, font: Font) -> Node3D:
 				_shape(props, Vector3(0.4, 2, 0.4) * float(p.get("s", 1.0)), Vector3(x, 1, z))
 				top = 3.0
 			"hoop":
-				_hoop(b, props, x, z, r)
+				_hoop(b, props, sight, x, z, r)
 				top = 3.2
 			"lamp_post":
 				# Kenney 的弯头路灯（灯杆在原点，灯头往 -z 伸 0.2 格）。灯头朝场地中间
@@ -202,6 +217,7 @@ static func build(map: String, font: Font) -> Node3D:
 				b.box(Vector3(0.3, 0.05, 0.42), Vector3(x, 4.36, z + inward * 1.22), Color("#fff2c8"), false, 0.9, false)
 				_shape(props, Vector3(0.3, 3, 0.3), Vector3(x, 1.5, z))
 				lamps.append(Vector3(x, 4.0, z + inward * 1.22))
+		seats.append_array(_seats_of(p, fp))
 		if p.get("lamp", false) and p.k != "lamp_post":
 			lamps.append(Vector3(x, top + 0.2, z))
 		if p.has("id") or p.has("to"):
@@ -212,7 +228,78 @@ static func build(map: String, font: Font) -> Node3D:
 	b.build(root, glass, panes)
 	root.set_meta("interactables", interactables)
 	root.set_meta("lamps", lamps)
+	root.set_meta("seats", seats)
 	return root
+
+
+# 能坐的地方，坐下的人朝哪。几个方向都能坐的（长凳两面），由 seat_yaw 挑。
+# places.gd 里可以写 seat: [度数…] 指定（看台这种方块），长凳写 face: 度数 只让坐一面
+static func _seats_of(p: Dictionary, fp: Rect2) -> Array:
+	var r: float = deg_to_rad(p.get("r", 0.0))
+	if p.has("seat"):
+		return [{"rect": fp, "yaws": p.seat.map(func(d): return deg_to_rad(d))}]
+	match p.k:
+		"desk":
+			if p.get("chair", true):
+				var c := Vector3(p.x, 0, p.z) + Basis(Vector3.UP, r) * Vector3(0, 0, 0.45)
+				return [{"rect": Rect2(c.x - 0.22, c.z - 0.22, 0.44, 0.44), "yaws": [r + PI]}]
+		"bench":
+			return [{"rect": fp, "yaws": [deg_to_rad(p.face)] if p.has("face") else [r, r + PI]}]
+		"chair":
+			return [{"rect": fp, "yaws": [r + PI]}]   # 椅背在南边，人朝北坐
+		"sofa":
+			return [{"rect": fp, "yaws": [r]}]        # 人朝南坐
+		"bed":
+			return [{"rect": fp, "yaws": [r + PI / 2, r - PI / 2]}]   # 坐在床边
+		"m":
+			var file: String = (p.m as String).get_file().to_lower()
+			for k in ["chair", "sofa", "stool", "bench"]:
+				if k in file:
+					return [{"rect": fp, "yaws": [r]}]   # Kenney 的椅子、沙发正面朝南
+	return []
+
+
+# 人坐在 at：该朝哪个方向（弧度，和 rotation.y 一样）。不在任何座位上返回 null。
+# 几个方向都能坐的：面朝桌子的优先，腿伸出去会碰到东西的不要，剩下的挑最接近现在朝向 now 的
+static func seat_yaw(root: Node3D, at: Vector3, now: float):
+	var seat = seat_at(root, at)
+	if seat == null:
+		return null
+	if seat.yaws.size() == 1:
+		return seat.yaws[0]
+	var space := root.get_world_3d().direct_space_state
+	var best = null
+	var best_score := INF
+	for y: float in seat.yaws:
+		var f := Vector3(sin(y), 0, cos(y))
+		var score := absf(angle_difference(now, y))
+		if _solid(space, at + f * 0.45 + Vector3.UP * 0.68):
+			score -= 4.0    # 面朝桌子
+		elif _solid(space, at + f * 0.5 + Vector3.UP * 0.25):
+			score += 8.0    # 腿会伸进东西里
+		if score < best_score - 0.05:   # 差不多的话要前一个，两个人坐一条长凳才会朝同一边
+			best = y
+			best_score = score
+	return best
+
+
+# at 这个位置在哪个座位上（离得最近的那个），不在座位上返回 null
+static func seat_at(root: Node3D, at: Vector3):
+	var seat = null
+	var near := INF
+	for s in root.get_meta("seats", []):
+		var d: float = s.rect.get_center().distance_to(Vector2(at.x, at.z))
+		if s.rect.grow(0.12).has_point(Vector2(at.x, at.z)) and d < near:
+			seat = s
+			near = d
+	return seat
+
+
+static func _solid(space: PhysicsDirectSpaceState3D, at: Vector3) -> bool:
+	var q := PhysicsPointQueryParameters3D.new()
+	q.collision_mask = LAYER_WALL | LAYER_PROP
+	q.position = at
+	return not space.intersect_point(q, 1).is_empty()
 
 
 # ---------------------------------------------------------------- 各种东西
@@ -583,7 +670,7 @@ static func _fence(b: Batch, body: StaticBody3D, p: Dictionary) -> void:
 	_shape(body, Vector3(0.1, 2.0, len), mid + Vector3(0, 1.0, 0), yaw)
 
 
-static func _hoop(b: Batch, body: StaticBody3D, x: float, z: float, r: float) -> void:
+static func _hoop(b: Batch, body: StaticBody3D, sight: StaticBody3D, x: float, z: float, r: float) -> void:
 	var basis := Basis(Vector3.UP, r)
 	var o := Vector3(x, 0, z)
 	b.box(Vector3(0.14, 3.3, 0.14), o + Vector3(0, 1.65, 0), Color("#d4d8de"))
@@ -596,6 +683,7 @@ static func _hoop(b: Batch, body: StaticBody3D, x: float, z: float, r: float) ->
 			var at := Vector3(-0.2 + k * 0.1, 2.82, -0.22).rotated(Vector3.UP, i * PI / 2) + Vector3(0, 0, 1.18)
 			b.box_x(Vector3(0.012, 0.42, 0.012), Transform3D(basis, o + basis * at), Color("#f4f4f0"), false)
 	_shape(body, Vector3(0.3, 3, 0.3), o + Vector3(0, 1.5, 0))
+	_shape(sight, Vector3(1.8, 1.05, 0.3), o + basis * Vector3(0, 3.35, 0.9), r, false)   # 篮板：镜头别钻进去
 
 
 # ---------------------------------------------------------------- 地板花纹
@@ -698,14 +786,34 @@ static func _aabb_of(node: Node3D) -> AABB:
 	return out
 
 
-static func _shape(body: StaticBody3D, size: Vector3, center: Vector3, yaw := 0.0) -> void:
+# floor：形状最矮 0.3 米、底不低于地面（挡人的东西都从地上长起来）；挡视线的东西可以悬在半空
+static func _shape(body: StaticBody3D, size: Vector3, center: Vector3, yaw := 0.0, floor := true) -> void:
 	var cs := CollisionShape3D.new()
 	var box := BoxShape3D.new()
-	box.size = Vector3(maxf(size.x, 0.05), maxf(size.y, 0.3), maxf(size.z, 0.05))
+	box.size = Vector3(maxf(size.x, 0.05), maxf(size.y, 0.3 if floor else 0.02), maxf(size.z, 0.05))
 	cs.shape = box
-	cs.position = Vector3(center.x, maxf(center.y, box.size.y / 2), center.z)
+	cs.position = Vector3(center.x, maxf(center.y, box.size.y / 2) if floor else center.y, center.z)
 	cs.rotation.y = yaw
 	body.add_child(cs)
+
+
+# 黑板上的粉笔字：左上角日期，右边高考倒计时（6 月 7 日高考，第 1 天是 6 月 2 日），
+# 彩排夜（第 13 天晚上，小满生日）中间写"班长 生日快乐"。front：黑板正面底边中点
+static func _chalk(root: Node3D, font: Font, left: int, slot: int, front: Vector3, size: Vector3) -> void:
+	var lines := [
+		["%s %s" % [Cast.date_text(left), Cast.WEEK[(30 - left) % 7]], 34, Vector2(-size.x / 2 + 0.55, size.y - 0.16), Color("#f4f1e6")],
+		["距高考", 36, Vector2(size.x / 2 - 0.62, size.y - 0.2), Color("#f4f1e6")],
+		[str(left + 4), 96, Vector2(size.x / 2 - 0.62, size.y - 0.5), Color("#f2dc8a")],
+		["天", 36, Vector2(size.x / 2 - 0.62, size.y - 0.8), Color("#f4f1e6")],
+	]
+	if left == 13 and slot == 2:
+		lines.append(["班长 生日快乐！", 84, Vector2(-0.25, size.y * 0.5), Color("#f0b8c4")])
+	for l in lines:
+		var t := _sign(font, l[0], l[1], l[3])
+		t.billboard = BaseMaterial3D.BILLBOARD_DISABLED
+		t.outline_size = 0
+		t.position = front + Vector3(l[2].x, l[2].y, 0)
+		root.add_child(t)
 
 
 static func _sign(font: Font, text: String, size: int, color: Color) -> Label3D:

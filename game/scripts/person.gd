@@ -5,6 +5,7 @@ extends Node3D
 const Cast := preload("res://scripts/cast.gd")
 const Toon := preload("res://scripts/toon.gd")
 const Items := preload("res://scripts/items.gd")
+const HeadTurn := preload("res://scripts/head_turn.gd")
 
 # 剧本里的表情 → 模型里的变形（tools/import_vroid.py 的 EXPR）
 const MOOD_FACE := {"笑": "smile", "惊": "surprised", "疑": "doubt", "汗": "nervous", "沉默": "silent",
@@ -34,7 +35,9 @@ var _expr := "normal"
 var _expr_time := 0.0
 var _item: Node3D                  # 手里拿的东西（items.gd）
 var _item_name := ""
+var _item_low := 0.0               # 手里那样东西最低的地方在原点下面多少
 var _skel: Skeleton3D
+var _head: SkeletonModifier3D      # 转头（head_turn.gd）
 var _blink := 2.5
 var _blinking := 0.0
 var _mouth := 0.0
@@ -65,6 +68,9 @@ func setup(id: String, font: Font, model_id := "") -> void:
 			_morph = n
 	_anim = _model.find_child("AnimationPlayer", true, false)
 	_skel = _model.find_children("*", "Skeleton3D", true, false)[0]
+	_head = HeadTurn.new()
+	_skel.add_child(_head)
+	_head.setup(_skel, self)
 	for n in ["idle", "walk", "run", "talk", "sit_desk", "sit_back", "sit_hold", "hold"] + POSES.values():
 		if _anim and _anim.has_animation(n):
 			_anim.get_animation(n).loop_mode = Animation.LOOP_LINEAR
@@ -135,6 +141,7 @@ func take(item: String) -> void:
 		return
 	_item = Items.build(item)
 	_item_name = item
+	_item_low = Items.low(_item)
 	_item.top_level = true
 	add_child(_item)
 
@@ -142,6 +149,16 @@ func take(item: String) -> void:
 # 头顶现在离地多高：坐下来会矮一截
 func top() -> float:
 	return height - (height * 0.53 - 0.5) if sitting or pose == "sit" else height
+
+
+# 坐着、写字、靠着的时候不转身，只转头
+func can_turn() -> bool:
+	return pose == "" and not sitting
+
+
+# 转头看某处（世界坐标）；null = 看回正前方
+func head_toward(target) -> void:
+	_head.target = target
 
 
 # 朝哪个方向。正在转身的话，算转完以后的方向（镜头要按转完的来摆）
@@ -156,6 +173,13 @@ func face(target: Vector3) -> void:
 	d.y = 0
 	if d.length() > 0.05:
 		rotation.y = atan2(d.x, d.z)
+
+
+# 直接转到某个朝向（坐下时对正座位）
+func set_yaw(yaw: float) -> void:
+	if _turn:
+		_turn.kill()
+	rotation.y = yaw
 
 
 # 慢慢转过去（过场用）
@@ -177,15 +201,13 @@ func _play(name: String, blend := 0.2) -> void:
 		_cur = name
 
 
-# 坐着时手放哪：紧挨着桌子就放桌上；桌子隔着一截，说明是反着坐在前桌的椅子上，趴在椅背上；都没有就放腿上
+# 坐着时手放哪：紧挨着桌子就放桌上，不然放腿上。
+# （以前桌子隔着一截会反着跨坐在椅子上，玩家觉得怪，去掉了：坐下时 main.gd 会让人对正座位）
 func _seat() -> String:
 	var q := PhysicsPointQueryParameters3D.new()
 	q.collision_mask = 4
-	for d: Array in [[0.45, "sit_desk"], [0.65, "sit_back"]]:
-		q.position = global_position + global_basis.z * d[0] + Vector3.UP * 0.65
-		if get_world_3d().direct_space_state.intersect_point(q, 1):
-			return d[1]
-	return "sit"
+	q.position = global_position + global_basis.z * 0.45 + Vector3.UP * 0.65
+	return "sit_desk" if get_world_3d().direct_space_state.intersect_point(q, 1) else "sit"
 
 
 # 表情慢慢过渡过去，眨眼和说话要快；两样叠在表情上面，笑着也能说话、眨眼
@@ -206,26 +228,38 @@ func _blend_face(delta: float, shut: float, mouth: float) -> void:
 func _palm(side: String) -> Vector3:
 	var b := _skel.find_bone("hand_" + side)
 	var t := _skel.global_transform * _skel.get_bone_global_pose(b)
-	# 手心在手腕往指尖 7 厘米、再往手心那面 3 厘米的地方。手心那面：绑定姿势里朝下偏里
+	# 手心在手腕往指尖 7 厘米、再往手心那面 3 厘米的地方
+	return t.origin + t.basis.y.normalized() * 0.07 + _palm_normal(side) * 0.03
+
+
+# 手心朝哪（世界方向）。绑定姿势里手心朝下偏里
+func _palm_normal(side: String) -> Vector3:
+	var b := _skel.find_bone("hand_" + side)
+	var t := _skel.global_transform * _skel.get_bone_global_pose(b)
 	var rest := (_skel.global_transform * _skel.get_bone_global_rest(b)).basis
 	var inner := global_basis * Vector3(-0.766 if side == "L" else 0.766, -0.643, 0)
-	return t.origin + t.basis.y.normalized() * 0.07 + (t.basis * (rest.inverse() * inner)).normalized() * 0.03
+	return (t.basis * (rest.inverse() * inner)).normalized()
 
 
-# 手里的东西跟着手走：两只手捧着就放在两手中间，坐在桌子前就放桌上，别的时候在右手里。杯子什么时候都是正着的
+# 手里的东西跟着手走。两只手捧着：托在手上（底下贴着手指，不穿过手）；本子、清单这种扁的斜着拿，下沿搭在手上。
+# 杯子、瓶子单手握着，杯身贴着手心。坐在桌子前就放桌上。杯子什么时候都是正着的
 func _place_item() -> void:
 	var held := _cur in ["hold", "sit_hold", "down"]
 	var book := Items.BOOKS.has(_item_name)
-	var flat := book or _item_name in ["手机", "信", "清单"]
+	var flat := book or _item_name in ["手机", "信", "清单", "卷子"]
 	var at := _palm("R")
 	var tilt := 0.0
-	if held:
-		at = (at + _palm("L")) / 2
+	var both: bool = Items.ITEMS[_item_name] == "both"
+	if held or (both and _cur != "sit_desk"):
+		# 两只手捧着就托在两手中间；靠着、走路这些别的姿势，就托在右手上
+		var base := (at + _palm("L")) / 2 if held else at
 		tilt = 0.9 if flat else 0.0
-		if _item_name in ["饭团", "糖盒"]:
-			at += Vector3.UP * 0.05   # 太小，不抬高一点会被手指挡住
+		var up := (global_basis.orthonormalized() * Basis(Vector3.RIGHT, tilt)).y
+		at = base if _item_name == "篮球" else base + up * (0.012 - _item_low)
 		if flat:
-			at += global_basis.z * 0.03 + Vector3.UP * 0.03
+			at += global_basis.z * 0.012   # 手指在下沿后面托着
+	elif Items.CUPS.has(_item_name) and _cur != "sit_desk":
+		at = _palm("R") + _palm_normal("R") * (Items.CUPS[_item_name] - 0.03)
 	elif _cur == "sit_desk":
 		var tall := 0.0
 		for m in _item.find_children("*", "MeshInstance3D", true, false):
@@ -274,6 +308,7 @@ func _process(delta: float) -> void:
 		_anim.speed_scale = clampf(speed_scale, 0.6, 1.5)
 	if sp > 0.15:
 		rotation.y = lerp_angle(rotation.y, atan2(v.x, v.z), minf(1, delta * turn_speed))
+		_head.target = null   # 走起来就看路
 
 	# 说话时嘴一张一合，隔几秒眨一次眼
 	_blink -= delta

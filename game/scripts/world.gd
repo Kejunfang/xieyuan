@@ -263,9 +263,9 @@ func apply_fx(fx: Array, ev: Dictionary, presenter) -> void:
 				state.flags.erase(e.name)
 			"date":
 				state.dates.append(e.name)
-			"note":
-				if state.add_note(e.who, e.text):
-					presenter.toast("手机备注更新了：" + Cast.short_name(e.who))
+			"card":
+				if e.text not in state.card:
+					state.card.append(e.text)
 
 
 # 短信：台词进手机，"我"说的话是你的回复，旁白是系统提示（"撤回了一条消息"）。

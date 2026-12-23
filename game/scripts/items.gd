@@ -3,16 +3,31 @@ extends RefCounted
 
 const Toon := preload("res://scripts/toon.gd")
 
-# 每样东西怎么拿。both：两只手捧在身前；one：右手拎着，手可以照常动
+# 每样东西怎么拿。both：两只手捧在身前（托在手上）；one：右手拿着，手可以照常动
 const ITEMS := {
-	"关东煮": "both", "奶茶": "both", "汽水": "both", "水": "both", "饭团": "both", "麻辣烫": "both", "手机": "both", "信": "both",
-	"本子": "both", "书": "both", "摄影集": "both", "练习册": "both", "清单": "both", "零食": "both", "糖盒": "both", "颜料": "both",
-	"篮球": "both", "黄伞": "one", "黑伞": "one", "袋子": "one", "板擦": "one", "橡皮": "one",
+	"关东煮": "both", "奶茶": "one", "汽水": "one", "水": "one", "饭团": "both", "麻辣烫": "both", "手机": "both", "信": "both",
+	"本子": "both", "书": "both", "摄影集": "both", "练习册": "both", "清单": "both", "卷子": "both", "零食": "both", "糖盒": "both", "颜料": "both",
+	"篮球": "both", "蛋糕": "both", "黄伞": "one", "黑伞": "one", "袋子": "one", "板擦": "one", "橡皮": "one",
 }
 # 本子和书：捧着的时候是翻开的，拎着是合上的。[封面颜色, 宽, 高, 厚]
 const BOOKS := {"本子": [Color("#8a6a4a"), 0.14, 0.2, 0.014], "书": [Color("#5c6f94"), 0.14, 0.2, 0.022],
 	"摄影集": [Color("#2f6f9a"), 0.22, 0.24, 0.02], "练习册": [Color("#c9473d"), 0.19, 0.26, 0.014]}
 const PAPER := Color("#fbfaf5")
+# 单手握着的杯子、瓶子：握在杯身中间，杯子中心离手心多远（差不多是半径）
+const CUPS := {"奶茶": 0.045, "汽水": 0.036, "水": 0.035}
+
+
+# 这样东西最低的地方在原点下面多少（托在手上时，底下贴着手）
+static func low(root: Node3D) -> float:
+	var y := 0.0
+	for m in root.find_children("*", "MeshInstance3D", true, false):
+		var xf := Transform3D.IDENTITY
+		var n: Node = m
+		while n != root:
+			xf = n.transform * xf
+			n = n.get_parent()
+		y = minf(y, (xf * m.get_aabb()).position.y)
+	return y
 
 
 static func build(id: String) -> Node3D:
@@ -37,6 +52,21 @@ static func build(id: String) -> Node3D:
 			_tube(root, Vector3(0, 0.0, 0), 0.0365, 0.0375, 0.036, Color("#fbf6ec"))              # 杯套
 			_tube(root, Vector3(0, 0.064, 0), 0.044, 0.042, 0.01, PAPER)
 			_tube(root, Vector3(0.008, 0.1, 0), 0.005, 0.005, 0.085, Color("#3c5a78"))
+		"蛋糕":   # 巴掌大的奶油蛋糕，一圈草莓，五根点着的蜡烛
+			_tube(root, Vector3(0, 0.004, 0), 0.1, 0.1, 0.008, Color("#f2d9a6"))                  # 底下的纸托
+			_tube(root, Vector3(0, 0.043, 0), 0.082, 0.082, 0.07, Color("#fbf4ea"))
+			_tube(root, Vector3(0, 0.02, 0), 0.0835, 0.0835, 0.012, Color("#f3b6c2"))           # 一圈粉色奶油边
+			for i in 6:
+				var a := TAU * i / 6.0
+				_ball(root, Vector3(cos(a) * 0.058, 0.084, sin(a) * 0.058), 0.011, Color("#d9384a"))
+			for i in 5:
+				var a := TAU * i / 5.0 + 0.3
+				var at := Vector3(cos(a) * 0.03, 0.1, sin(a) * 0.03)
+				_tube(root, at, 0.0028, 0.0028, 0.035, [Color("#7fb6e0"), Color("#f2c84b"), Color("#f08aa0")][i % 3])
+				var flame := SphereMesh.new()
+				flame.radius = 0.005
+				flame.height = 0.016
+				_put(root, flame, at + Vector3(0, 0.026, 0), Color("#ffd27a"), 2.0)
 		"汽水":
 			_tube(root, Vector3.ZERO, 0.031, 0.031, 0.105, Color("#ef8a33"))
 			_tube(root, Vector3(0, 0.004, 0), 0.0315, 0.0315, 0.03, PAPER)
@@ -71,6 +101,11 @@ static func build(id: String) -> Node3D:
 			_box(root, Vector3(0.07, 0.02, 0.008), Vector3(0, 0.125, -0.004), Color("#aab4c0"))
 			for i in 6:
 				_box(root, Vector3(0.13, 0.004, 0.001), Vector3(0, 0.08 - i * 0.032, -0.0056), Color("#9aa0ad"))
+		"卷子":   # 一张 A4 卷子，对折过一次，有字
+			_box(root, Vector3(0.21, 0.297, 0.002), Vector3.ZERO, PAPER)
+			_box(root, Vector3(0.2, 0.002, 0.0025), Vector3.ZERO, Color("#e3e1d8"))
+			for i in 12:
+				_box(root, Vector3(0.16 - (i % 3) * 0.02, 0.003, 0.003), Vector3(-0.01, 0.12 - i * 0.021, -0.0003), Color("#7d8494"))
 		"零食":
 			_box(root, Vector3(0.13, 0.17, 0.045), Vector3.ZERO, Color("#e0a23a"))
 			_box(root, Vector3(0.1, 0.05, 0.047), Vector3(0, 0.02, 0), Color("#c8463c"))

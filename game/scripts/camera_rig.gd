@@ -7,6 +7,8 @@ const HEIGHT := 1.42
 const LENGTH := 3.3
 const PITCH_MIN := -50.0
 const PITCH_MAX := 10.0
+const SIGHT := 1 | 2 | 4 | 8 | 16   # 挡脸的东西：墙、人、家具、玩家角色、讲台上的电脑这种（place_builder.gd 的 LAYER_SIGHT）
+const FIT := deg_to_rad(58.0)   # 两个人都要在画面里：从镜头看过去，两人之间最多隔这么多度（手机横屏还有余）
 
 var focus: Node3D
 var yaw := 0.0          # 0：镜头在人的南边（+Z）往北看
@@ -93,16 +95,26 @@ func talk_shot(me: Node3D, other: Node3D, other_top: float, my_top: float, cut :
 	var side := d.cross(Vector3.UP).normalized()
 	var look := b + Vector3.UP * (other_top - 0.32)
 	var head := a + Vector3.UP * (my_top - 0.15)
-	# 先试右肩、再试左肩；被墙挡住就往回收，镜头不能跑到墙外面
-	var best := Vector3.ZERO
-	var best_len := -1.0
+	# 先试右肩、再试左肩；被墙挡住就往回收，镜头不能跑到墙外面。
+	# 对方的脸被讲台、电脑、别人挡住的话，换高一点从头顶看过去，再不行从侧面拍
+	var tries := []
 	for sd: float in [1.0, -1.0]:
-		var want: Vector3 = a + d * 1.05 + side * 0.9 * sd + Vector3.UP * (my_top - 0.15)
-		var got := _clip(head, want)
-		var l := head.distance_to(got)
-		if l > best_len + 0.15:
+		tries.append(a + d * 1.05 + side * 0.9 * sd + Vector3.UP * (my_top - 0.15))
+	for sd: float in [1.0, -1.0]:
+		tries.append(a + d * 1.15 + side * 0.7 * sd + Vector3.UP * (my_top + 0.45))
+	for sd: float in [1.0, -1.0]:
+		tries.append(a + d * 0.2 + side * 1.7 * sd + Vector3.UP * (my_top - 0.1))
+	# 离得越远越好（被墙挡得少），但高一点的、侧面的只在肩后两个都看不到脸、或者被墙挤得太近时才用
+	var cost: Array[float] = [0.0, 0.05, 0.5, 0.55, 0.8, 0.85]
+	var skip := _rids([me, other])
+	var best := Vector3.ZERO
+	var best_score := -INF
+	for i in tries.size():
+		var got := _clip(head, tries[i])
+		var score := head.distance_to(got) - cost[i] - (3.0 if not _seen(got, look, skip) else 0.0)
+		if score > best_score + 0.15:
 			best = got
-			best_len = l
+			best_score = score
 	_talk_xf = Transform3D(Basis.looking_at(look - best, Vector3.UP), best)
 	_talk = true
 	if cut:   # 直接切过去，不滑（滑的话会穿过人的头）
@@ -125,11 +137,12 @@ func close_shot(who: Node3D, top: float, facing: float) -> void:
 	var f := Vector3(sin(facing), 0, cos(facing))
 	var side := f.cross(Vector3.UP)
 	var best := head
-	var best_len := -1.0
+	var best_len := -INF
+	var skip := _rids([who])
 	for sd: float in [1.0, -1.0]:
 		var got := _clip(head, head + f * 1.5 + side * 0.55 * sd + Vector3.UP * 0.05)
 		# 这一侧有家具挡着（会钻进柜子里）就尽量换另一侧；两侧都有（天台栏杆）就照常拍
-		var l := head.distance_to(got) - (1.0 if _clip(head, got, 4) != got else 0.0)
+		var l := head.distance_to(got) - (1.0 if _clip(head, got, 4) != got else 0.0) - (2.0 if not _seen(got, head, skip) else 0.0)
 		if l > best_len + 0.1:
 			best = got
 			best_len = l
@@ -144,24 +157,42 @@ func back_shot(who: Node3D, top: float, facing: float, up := false) -> void:
 	_set_shot(_clip(head, head - f * 1.6 + side * 0.7), head + f * 8.0 + Vector3.UP * (1.1 if up else -0.5), 0.4, 50.0)
 
 
-# 两个人都在画面里，从侧面看。front：两人一起朝着的方向（并排坐着时从正面拍）；面对面就是零
-func two_shot(a: Node3D, b: Node3D, top: float, front := Vector3.ZERO) -> void:
-	var mid := (a.global_position + b.global_position) / 2 + Vector3.UP * (top - 0.4)
+# 两个人都在画面里，从侧面看。front：两人一起朝着的方向（并排坐着时从正面拍）；面对面就是零。
+# 先试正侧面；地方窄（走廊）退不到那么远、或者有人挡着，就斜一点，从其中一个人身后斜着拍
+# top_a、top_b：两个人头顶离地多高（一个坐着、一个站着时差半米多，要分开算，不然站着的人头会出画）
+func two_shot(a: Node3D, b: Node3D, top_a: float, top_b: float, front := Vector3.ZERO) -> void:
+	var mid := (a.global_position + b.global_position) / 2 + Vector3.UP * ((top_a + top_b) / 2 - 0.4)
 	var d := b.global_position - a.global_position
 	d.y = 0
 	var dist := clampf(d.length() * 1.25, 2.2, 7.0)
 	var side := d.normalized().cross(Vector3.UP) if d.length() > 0.1 else Vector3(0, 0, 1)
 	if side.dot(front) < -0.5:
 		side = -side
+	var heads: Array[Vector3] = [a.global_position + Vector3.UP * (top_a - 0.25), b.global_position + Vector3.UP * (top_b - 0.25)]
+	var skip := _rids([a, b])
 	var best := mid
-	for dir: Vector3 in [side, -side]:
-		var got := _clip(mid, mid + dir * dist + Vector3.UP * 0.25)
-		if mid.distance_to(got) > mid.distance_to(best) + (0.1 if front.length() < 1.0 else 0.8):
-			best = got
-	# 中间隔着栏杆之类的东西（只挡人、不挡镜头的那层）：抬高一点，从上面看过去
-	if _clip(mid + Vector3.DOWN * 0.1, best, 4, 0.0) != best:
-		best += Vector3.UP * 0.6
-	_set_shot(best, mid, 0.25, 48.0)
+	var best_score := -INF
+	var i := 0
+	for turn: float in [0.0, 0.5, -0.5, 0.9, -0.9]:
+		for dir: Vector3 in [side, -side]:
+			var want := mid + dir.rotated(Vector3.UP, turn) * dist + Vector3.UP * 0.25
+			var got := _clip(mid, want)
+			# 中间隔着栏杆之类的东西（只挡人、不挡镜头的那层）：抬高一点，从上面看过去
+			if _clip(mid + Vector3.DOWN * 0.1, got, 4, 0.0) != got:
+				got += Vector3.UP * 0.6
+			var score := mid.distance_to(got) / dist - i * 0.04
+			if front.length() > 1.0 and dir.dot(front) > 0.3:
+				score += 0.8   # 并排坐着：从正面拍
+			if (heads[0] - got).angle_to(heads[1] - got) > FIT:
+				score -= 2.0   # 两个人装不进一个画面
+			for h in heads:
+				if not _seen(got, h, skip):
+					score -= 1.5
+			if score > best_score + 0.05:
+				best = got
+				best_score = score
+			i += 1
+	_set_shot(best, (heads[0] + heads[1]) / 2 + Vector3.DOWN * 0.15, 0.25, 48.0)
 
 
 # 整个地方：从离人最远的角落，高一点往下看
@@ -173,7 +204,7 @@ func wide_shot(center: Vector3, size: Vector2, wall_h: float, south := false) ->
 			continue
 		var v := Vector3(c.x, 0, c.y) - Vector3(look.x, 0, look.z)
 		v = v.limit_length(9.0)
-		var got := _clip(look, Vector3(look.x + v.x, minf(wall_h - 0.4, 3.0), look.z + v.z), 1 | 4)
+		var got := _clip(look, Vector3(look.x + v.x, minf(wall_h - 0.4, 3.0), look.z + v.z), 1 | 4 | 16)   # 16：篮板、树冠这些（place_builder.gd 的 LAYER_SIGHT），镜头也不能钻进去
 		if look.distance_to(got) > look.distance_to(best) + 0.1:
 			best = got
 	_set_shot(best, look, 0.8, 55.0)
@@ -193,6 +224,21 @@ func _clip(from: Vector3, to: Vector3, mask := 1, margin := 0.25) -> Vector3:
 	if hit.is_empty():
 		return to
 	return from + (hit.position - from).limit_length(from.distance_to(to)) * 0.85
+
+
+# 从 from 看 to，中间有没有东西挡着。skip：不算的身体（被拍的人自己）
+func _seen(from: Vector3, to: Vector3, skip: Array) -> bool:
+	var q := PhysicsRayQueryParameters3D.create(from, to, SIGHT)
+	q.exclude = skip
+	return get_world_3d().direct_space_state.intersect_ray(q).is_empty()
+
+
+static func _rids(bodies: Array) -> Array[RID]:
+	var out: Array[RID] = []
+	for n in bodies:
+		if n is CollisionObject3D:
+			out.append(n.get_rid())
+	return out
 
 
 func end_talk() -> void:

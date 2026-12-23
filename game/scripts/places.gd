@@ -9,7 +9,7 @@
 #   desk     课桌+椅子       r: 朝向（0 = 人面朝北坐）  chair: false 不要椅子
 #   shelf    书架            w h d：宽高深  r: 0 = 书朝南
 #   table    长桌            w d h  c
-#   bench    长凳            w  r
+#   bench    长凳            w  r  face: 只能坐一面时人朝哪（度数，0 朝南）
 #   door     墙上的门        wall: n/s/e/w  at: 沿墙的位置  to: 通往哪张地图
 #   window   墙上的窗        wall  at  w  h  y  curtain: 窗帘颜色（不写就没有）
 #   gate     室外出口（地上一块发光的地方 + 牌子）  w d  to
@@ -22,8 +22,9 @@
 #   bed / cabinet / sofa / planter(花坛)  w d；cabinet 还有 h。chair / pot(大盆栽) / tank(水箱) / cat
 #   decor    只是好看的小东西（吊扇、挂钟、纸、盆栽……）  d: 哪一种（见 place_builder.gd 的 _decor 和 scenery.gd 的 decor）  x y z  r
 # 通用：id（能查看的物件，剧本 物件：xxx 用）label（按钮上的名字）solid（false = 能穿过）
-#       text（贴在上面的字）lamp（晚上这里亮灯）
-# spots：某人在这张图里站哪。from：从某张图过来时站哪（没写用 spawn）。
+#       text（贴在上面的字）lamp（晚上这里亮灯）seat（能坐，坐下的人朝哪几个方向，度数）
+# 能坐的东西（课桌椅、长凳、沙发、椅子、床、写了 seat 的）上坐下时，人会自动对正座位（place_builder.gd 的 seat_yaw）。
+# spots：某人在这张图里站哪。seated：spots 里哪几个人是坐着的（坐在 spots 那个位置的座位上）。from：从某张图过来时站哪（没写用 spawn）。
 # marks：过场走位用的位置名（剧本 > 站 / > 走 / > 看 用）。Vector3 的 y 是脚离地多高（讲台上、看台上）。
 # wide_south：全景只从南边拍（北边是店面，镜头会卡在遮阳棚里）。
 # dado：墙下半截刷漆的颜色（不写就没有）。
@@ -160,12 +161,12 @@ static var PLACES := {
 		"size": Vector2(10, 8.6), "wall_h": 3.0, "floor": Color("#d9c3a0"), "floor_tex": "wood",
 		"wall": Color("#f3f1ea"), "ceiling": Color("#f7f7f4"), "dado": Color("#bcd3cb"),
 		"spawn": Vector2(9.0, 7.6), "from": {"corridor": Vector2(9.0, 7.6)},
-		"spots": {"xiaoman": Vector2(4.4, 1.7), "zhouye": Vector2(8.7, 6.4)},
+		"spots": {"xiaoman": Vector2(4.4, 1.7), "zhouye": Vector2(8.1, 6.05)}, "seated": ["zhouye"],   # 周野坐在自己座位上，不挡后门的路
 		"marks": {
 			"黑板": Vector3(6.3, 0, 0), "黑板前": Vector3(6.3, 0.16, 0.5), "讲台边": Vector3(6.4, 0, 1.9), "讲台前": Vector3(5.0, 0, 1.9),
 			"中间过道": Vector3(5.0, 0, 5.0), "过道前": Vector3(2.6, 0, 2.2), "过道后": Vector3(2.6, 0, 6.7), "过道前东": Vector3(3.4, 0, 2.1), "讲台下": Vector3(5.0, 0, 3.1),
 			"右过道前": Vector3(7.4, 0, 2.2), "黑板右": Vector3(7.1, 0.16, 0.5), "前门": Vector3(9.2, 0, 1.6), "后门": Vector3(9.0, 0, 7.6),
-			"名单桌": Vector3(6.7, 0, 4.75), "名单桌对面": Vector3(6.7, 0, 3.45),
+			"名单桌": Vector3(6.7, 0, 4.75), "名单桌对面": Vector3(6.7, 0, 3.45), "名单桌旁": Vector3(7.4, 0, 4.75), "右过道后": Vector3(7.4, 0, 7.9),
 			"我的座位": Vector3(1.9, 0, 7.35), "前桌": Vector3(1.9, 0, 6.05), "周野座位": Vector3(8.1, 0, 6.05),
 			"我的座位旁": Vector3(2.6, 0, 7.35), "周野座位旁": Vector3(7.4, 0, 6.05),
 		},
@@ -205,7 +206,7 @@ static var PLACES := {
 			{"k": "box", "box": Vector3(0.5, 0.3, 0.5), "x": 9.6, "z": 4.4, "y": 2.3, "c": Color("#f1f3f5"), "solid": false},
 			# 讲台上的电脑、黑板两边的音箱、前门边的饮水机、后门边的垃圾桶，教室后面角落里装旧卷子的纸箱
 			# 电脑放在讲台西头：人多半站在黑板右半边（黑板前、讲台边），放中间会挡住从台下看过去的镜头
-			{"k": "m", "m": "kenney/computerScreen", "x": 4.72, "z": 1.0, "y": 1.2, "s": 1.4, "r": 180, "solid": false},
+			{"k": "m", "m": "kenney/computerScreen", "x": 4.6, "z": 0.95, "y": 1.2, "s": 1.1, "r": 180, "solid": false},
 			{"k": "m", "m": "kenney/speakerSmall", "x": 2.4, "z": 0.12, "y": 2.25, "s": 1.6, "solid": false},
 			{"k": "m", "m": "kenney/speakerSmall", "x": 7.6, "z": 0.12, "y": 2.25, "s": 1.6, "solid": false},
 			{"k": "box", "box": Vector3(0.34, 0.95, 0.34), "x": 9.7, "z": 3.2, "c": Color("#eef1f3")},
@@ -230,8 +231,8 @@ static var PLACES := {
 		"spots": {"suwan": Vector2(7.6, 2.8)},
 		"marks": {
 			"走廊西": Vector3(1.4, 0, 2.0), "画架": Vector3(3.0, 0, 3.8), "画架前": Vector3(3.1, 0, 2.9), "画架旁": Vector3(2.0, 0, 3.6),
-			"走廊中": Vector3(11.5, 0, 2.4), "走廊中西": Vector3(10.2, 0, 2.6), "走廊中东": Vector3(12.8, 0, 1.6), "公告栏旁": Vector3(6.4, 0, 2.4), "公告栏东": Vector3(7.8, 0, 2.2), "画架边": Vector3(4.4, 0, 1.7), "走廊东": Vector3(24.6, 0, 2.6),
-			"楼梯口": Vector3(26.0, 0, 1.0), "门边左": Vector3(27.4, 0, 1.7), "门边右": Vector3(27.2, 0, 3.0), "操场门": Vector3(29.4, 0, 2.3),
+			"走廊中": Vector3(11.5, 0, 2.4), "走廊中西": Vector3(10.2, 0, 2.6), "走廊中东": Vector3(12.8, 0, 1.6), "公告栏旁": Vector3(6.4, 0, 2.4), "公告栏东": Vector3(7.8, 0, 2.2), "画架边": Vector3(4.4, 0, 1.7), "画架前东": Vector3(3.9, 0, 3.0), "走廊东": Vector3(24.6, 0, 2.6),
+			"楼梯口": Vector3(26.0, 0, 1.0), "门边左": Vector3(27.4, 0, 1.7), "门边右": Vector3(27.2, 0, 3.0), "门边中": Vector3(27.0, 0, 2.35), "操场门": Vector3(29.4, 0, 2.3),
 		},
 		"lights": [Vector2(3, 2.3), Vector2(11, 2.3), Vector2(19, 2.3), Vector2(27, 2.3), Vector2(7, 2.3), Vector2(15, 2.3), Vector2(23, 2.3)],
 		"props": [
@@ -328,7 +329,8 @@ static var PLACES := {
 		"spawn": Vector2(8, 10.8), "from": {"corridor": Vector2(8, 10.8)},
 		"spots": {"tingyu": Vector2(12.4, 8.1)},
 		"marks": {
-			"听雨座位": Vector3(12.5, 0, 5.85), "对面座位": Vector3(12.5, 0, 7.35), "桌边": Vector3(10.7, 0, 6.6), "长桌东头": Vector3(13.4, 0, 5.85), "窗": Vector3(16.0, 0, 6.6),
+			"听雨座位": Vector3(12.5, 0, 5.85), "对面座位": Vector3(12.5, 0, 7.35), "桌边": Vector3(10.7, 0, 6.6), "长桌东头": Vector3(13.4, 0, 5.85),
+			"长桌西北": Vector3(10.9, 0, 5.25), "长桌东北": Vector3(13.4, 0, 5.25), "听雨座位旁": Vector3(11.85, 0, 5.25), "窗": Vector3(16.0, 0, 6.6),
 			"书架": Vector3(13.8, 0, 0.3), "书架前": Vector3(13.4, 0, 1.4), "书架旁": Vector3(14.4, 0, 1.4), "图书馆门口": Vector3(8.0, 0, 10.6), "馆中间": Vector3(10.4, 0, 9.2),
 		},
 		"lights": [Vector2(4, 4), Vector2(12, 4), Vector2(4, 8.5), Vector2(12, 8.5)],
@@ -373,6 +375,14 @@ static var PLACES := {
 			{"m": "student_f", "x": 3.4, "z": 6.35, "r": 0, "sit": true},
 			{"m": "student_m", "x": 8.9, "z": 7.65, "r": 180, "sit": true},
 		],
+		"crowds": {
+			# 三个人来自习那天：长桌另一头坐着一个戴耳机的高一女生
+			"自习": [
+				{"m": "student_f", "x": 3.4, "z": 6.35, "r": 0, "sit": true},
+				{"m": "student_m", "x": 8.9, "z": 7.65, "r": 180, "sit": true},
+				{"m": "student_f", "x": 11.8, "z": 7.35, "r": 180, "sit": true},
+			],
+		},
 	},
 	"playground": {
 		"size": Vector2(40, 28), "outdoor": true, "floor": Color("#93b877"), "floor_tex": "grass",
@@ -390,7 +400,7 @@ static var PLACES := {
 			"场边西": Vector3(29.4, 0, 14.6), "场边前": Vector3(31.6, 0, 14.2), "罚球线旁": Vector3(32.2, 0, 10.6), "教学楼门口": Vector3(20.0, 0, 2.4), "看台东": Vector3(12.2, 0, 10.0),
 			# 毕业照：一排七个位置，从左到右，摄影师在南边
 			"合影1": Vector3(17.0, 0, 16.5), "合影2": Vector3(18.0, 0, 16.5), "合影3": Vector3(19.0, 0, 16.5), "合影4": Vector3(20.0, 0, 16.5),
-			"合影5": Vector3(21.0, 0, 16.5), "合影6": Vector3(22.0, 0, 16.5), "合影7": Vector3(23.6, 0, 16.5), "摄影师": Vector3(20.0, 0, 19.5),
+			"合影5": Vector3(21.0, 0, 16.5), "合影6": Vector3(22.0, 0, 16.5), "合影7": Vector3(23.6, 0, 16.5), "合影6前": Vector3(22.0, 0, 15.9), "队伍边": Vector3(15.0, 0, 15.6), "摄影师": Vector3(20.0, 0, 19.5),
 		},
 		"props": [
 			{"k": "building", "x": 20, "z": -4.0, "w": 44, "d": 8, "h": 13, "c": Color("#f1e9da")},
@@ -402,12 +412,12 @@ static var PLACES := {
 			{"k": "box", "box": Vector3(13, 0.03, 9), "x": 31.5, "z": 9.5, "c": Color("#6fa08f"), "solid": false},
 			{"k": "box", "box": Vector3(13, 0.035, 0.08), "x": 31.5, "z": 5.0, "c": Color("#f4f1ea"), "solid": false},
 			{"k": "box", "box": Vector3(13, 0.035, 0.08), "x": 31.5, "z": 14.0, "c": Color("#f4f1ea"), "solid": false},
-			{"k": "bench", "x": 31.5, "z": 14.9, "w": 2.6},
+			{"k": "bench", "x": 31.5, "z": 14.9, "w": 2.6, "face": 180},   # 记分台的长凳，朝球场
 			{"k": "hoop", "x": 25.6, "z": 9.5, "r": 90},
 			{"k": "hoop", "x": 37.4, "z": 9.5, "r": -90, "id": "hoop", "label": "篮筐"},
-			{"k": "box", "box": Vector3(8, 0.45, 1.0), "x": 7, "z": 9.0, "c": Color("#d5d6d2"), "id": "stands", "label": "看台"},
-			{"k": "box", "box": Vector3(8, 0.9, 1.0), "x": 7, "z": 8.0, "c": Color("#cccdc9")},
-			{"k": "box", "box": Vector3(8, 1.35, 1.0), "x": 7, "z": 7.0, "c": Color("#c2c4c1")},
+			{"k": "box", "box": Vector3(8, 0.45, 1.0), "x": 7, "z": 9.0, "c": Color("#d5d6d2"), "id": "stands", "label": "看台", "seat": [0]},
+			{"k": "box", "box": Vector3(8, 0.9, 1.0), "x": 7, "z": 8.0, "c": Color("#cccdc9"), "seat": [0]},
+			{"k": "box", "box": Vector3(8, 1.35, 1.0), "x": 7, "z": 7.0, "c": Color("#c2c4c1"), "seat": [0]},
 			{"k": "box", "box": Vector3(7.8, 0.04, 0.4), "x": 7, "z": 9.25, "y": 0.44, "c": Color("#5f93b5"), "solid": false},
 			{"k": "box", "box": Vector3(7.8, 0.04, 0.4), "x": 7, "z": 8.25, "y": 0.89, "c": Color("#5f93b5"), "solid": false},
 			{"k": "box", "box": Vector3(7.8, 0.04, 0.4), "x": 7, "z": 7.25, "y": 1.34, "c": Color("#5f93b5"), "solid": false},
@@ -506,7 +516,7 @@ static var PLACES := {
 			{"k": "box", "box": Vector3(0.22, 0.16, 11.8), "x": 15.88, "z": 6, "c": Color("#e2dfd8"), "solid": false},
 			{"k": "box", "box": Vector3(0.1, 0.1, 6.0), "x": 14.8, "z": 7.0, "y": 0.08, "c": Color("#b9c2ca"), "solid": false},
 			{"k": "box", "box": Vector3(0.1, 0.1, 6.0), "x": 14.6, "z": 7.0, "y": 0.08, "c": Color("#b9c2ca"), "solid": false},
-			{"k": "bench", "x": 8.0, "z": 8.0, "w": 2.2, "id": "bench", "label": "长椅"},
+			{"k": "bench", "x": 8.0, "z": 8.0, "w": 2.2, "id": "bench", "label": "长椅", "face": 0},   # 朝南，看海
 			# 学校周围几栋高楼（不在往南看海的方向上）
 			{"k": "m", "m": "kenney/commercial/building-m", "x": -16, "z": -8, "y": -14, "solid": false, "shadow": false},
 			{"k": "m", "m": "kenney/commercial/building-skyscraper-a", "x": 34, "z": -4, "y": -14, "r": 90, "solid": false, "shadow": false},
@@ -576,7 +586,7 @@ static var PLACES := {
 			{"k": "m", "m": "kenney/roads/traffic-light", "x": 19.3, "z": 9.25, "s": 7.0, "r": -90, "solid": false},
 			{"k": "m", "m": "kenney/roads/road-sign-street", "x": 1.6, "z": 3.1, "s": 6.0, "solid": false},
 			{"k": "m", "m": "kenney/roads/road-sign-warning", "x": 34.5, "z": 9.25, "s": 6.0, "r": 180, "solid": false},
-			{"k": "bench", "x": 18.4, "z": 0.6, "w": 2.2, "c": Color("#c9a77c")},
+			{"k": "bench", "x": 18.4, "z": 0.6, "w": 2.2, "c": Color("#c9a77c"), "face": 0},   # 背靠着楼，朝马路
 			{"k": "box", "box": Vector3(6.4, 1.9, 0.08), "x": 24, "z": 13.9, "y": 2.6, "c": Color("#2f5f96"), "solid": false, "glow": 0.5, "text": "坐火车，去远方"},
 			{"k": "lamp_post", "x": 9, "z": 0.6, "lamp": true}, {"k": "lamp_post", "x": 31, "z": 0.6, "lamp": true},
 			{"k": "lamp_post", "x": 20, "z": 11.4, "lamp": true},

@@ -25,6 +25,12 @@ func _ok(cond: bool, msg: String) -> void:
 
 
 func _run() -> void:
+	print("0. 脚本都能编译（下面的检查只用到一部分脚本，别的写错了这里才查得出来）")
+	for f in DirAccess.get_files_at("res://scripts"):
+		if f.ends_with(".gd"):
+			var sc = load("res://scripts/" + f)
+			_ok(sc != null and sc.can_instantiate(), "scripts/%s 编译不过，游戏打不开（错误信息在上面）" % f)
+
 	var story = Parser.new()
 	story.load_dir("res://story")
 	print("剧本：%d 个事件，%d 行日程" % [story.events.size(), story.schedule.size()])
@@ -206,7 +212,11 @@ func _check_sight(ev: Dictionary, node: Node3D) -> void:
 		return
 	_sight_said = {}
 	var st := {"at": {}, "hidden": {}, "seat": {}, "extras": _extras_at_start(ev), "extras_on": true, "shot": "", "dark": false, "moved": false,
-		"cast_checked": ev.body.is_empty() or ev.body[0].k != "cmd"}
+		"cast_checked": ev.body.is_empty() or ev.body[0].k != "cmd",
+		"started": false,   # 黑屏以后已经亮着播过台词了：这时候再 > 站 到别处就是当着镜头瞬移
+		"walked": {},       # 谁最后一次挪动是走过去的（走到门口再 > 藏 是离开，不是凭空消失）
+		"hold": {},         # 谁手里拿着什么
+		"framed": []}       # 特写、双人镜头对着谁（说话的人不在里面就是画外音）
 	_sight_walk(ev, ev.body, st, node)
 
 
@@ -251,6 +261,12 @@ func _sight_cmd(ev: Dictionary, c: Dictionary, st: Dictionary) -> void:
 	# fixed：特写、全景这些；talk：过肩（换一个人说话才重新取景，旁白和"我"说话不动）
 	if c.name in ["特写", "背影", "双人", "全景"]:
 		st.shot = "fixed"
+		if c.name == "全景":
+			st.framed = ["全景"]
+		elif c.name == "背影" or a.is_empty():
+			st.framed = []
+		else:
+			st.framed = a.slice(0, 2 if c.name == "双人" else 1).map(func(n): return Cast.person_id(n))
 	elif c.name == "过肩":
 		st.shot = "talk"
 	elif c.name == "镜头":
@@ -260,26 +276,43 @@ func _sight_cmd(ev: Dictionary, c: Dictionary, st: Dictionary) -> void:
 		st.moved = false   # 黑屏只是过了一会儿、谁都没挪的话，镜头还对得上
 	if c.name in ["黑屏", "亮屏"]:
 		st.dark = c.name == "黑屏"   # 黑着屏的旁白看不到画面，镜头对着哪儿都行
+	if c.name == "黑屏":
+		st.started = false
+	if c.name == "拿" and a.size() > 1:
+		_sight_hold(ev, c, st)
 	if a.is_empty() or c.name not in ["站", "走", "跑", "藏", "动作", "操控"]:
 		return
 	var who := Cast.person_id(a[0])
 	if c.name != "动作":
 		st.moved = true
+	var where := "%s:%d" % [ev.file, c.line]
+	var on_stage: bool = st.at.has(who) and not st.hidden.has(who) and st.started and not st.dark
 	match c.name:
 		"站":
 			if a.size() > 1 and marks.has(a[1]):
+				var jump := Vector2(st.at[who].x - marks[a[1]].x, st.at[who].z - marks[a[1]].z).length() if st.at.has(who) else 0.0
+				# 坐着的人站起来，往前挪一步不算瞬移
+				if on_stage and jump > (1.3 if st.seat.has(who) else 0.8):
+					_sight_say("%s 瞬移 %d" % [ev.id, c.line], "%s %s 当着镜头瞬移到了 %s。用 > 走 过去，或者先 > 黑屏 换一幕" % [where, Cast.short_name(who), a[1]])
 				st.at[who] = marks[a[1]]
 			st.hidden.erase(who)
 			st.seat.erase(who)
+			st.walked.erase(who)
 		"走", "跑":
 			var stops := a.slice(1).filter(func(s): return s != "不等")
+			if who == "me" and not st.cast_checked and ev.type in ["同行", "日常"]:
+				_sight_say("%s 走来" % ev.id, "%s 一起度过的事件，一开始你们就已经在一起了，\"我\"不要再从别处走过来（像是碰巧遇上）" % where)
+			_sight_path(ev, c, who, stops, marks, st)
 			if not stops.is_empty() and marks.has(stops.back()):
 				st.at[who] = marks[stops.back()]
 			st.seat.erase(who)
+			st.walked[who] = true
 		"操控":
 			if a.size() > 1 and marks.has(a[1]):
 				st.at[who] = marks[a[1]]
 		"藏":
+			if on_stage and not st.walked.has(who):
+				_sight_say("%s 消失 %d" % [ev.id, c.line], "%s %s 当着镜头凭空消失了。先 > 走 到门口、路口再藏，或者先 > 黑屏" % [where, Cast.short_name(who)])
 			st.hidden[who] = true
 		"动作":
 			if a.size() > 1 and a[1] == "坐":
@@ -288,9 +321,57 @@ func _sight_cmd(ev: Dictionary, c: Dictionary, st: Dictionary) -> void:
 				st.seat.erase(who)
 
 
+# 走的路线不能穿过站在那儿的人（路人也算）。只查一段一段的直线，和 main.gd 走法一样
+func _sight_path(ev: Dictionary, c: Dictionary, who: String, stops: Array, marks: Dictionary, st: Dictionary) -> void:
+	if not st.at.has(who) or "不等" in c.args:
+		return
+	var others := []   # [名字, Vector2]
+	for w in st.at:
+		if w != who and not st.hidden.has(w):
+			others.append([Cast.short_name(w), Vector2(st.at[w].x, st.at[w].z)])
+	if st.extras_on:
+		for e in st.extras:
+			others.append(["路人", Vector2(e.x, e.z)])
+	var from := Vector2(st.at[who].x, st.at[who].z)
+	for s in stops:
+		if not marks.has(s):
+			return
+		var to := Vector2(marks[s].x, marks[s].z)
+		for o in others:
+			var p: Vector2 = o[1]
+			var near := Geometry2D.get_closest_point_to_segment(p, from, to)
+			# 走到某人身边停下（终点挨着 TA）不算穿过
+			if near.distance_to(p) < 0.4 and near.distance_to(to) > 0.3:
+				_sight_say("%s 穿人 %d %s" % [ev.id, c.line, o[0]], "%s %s 走到 %s 的路上从 %s 身上穿过去了。加一个绕开的中间点" % ["%s:%d" % [ev.file, c.line], Cast.short_name(who), s, o[0]])
+		from = to
+
+
+# 独一份的东西不能同时在两个人手里（藏起来的人手里的不算）
+const UNIQUE := ["篮球", "摄影集", "信", "蛋糕"]
+
+
+func _sight_hold(ev: Dictionary, c: Dictionary, st: Dictionary) -> void:
+	var who := Cast.person_id(c.args[0])
+	var item: String = c.args[1]
+	st.hold.erase(who)
+	if item == "空":
+		return
+	if item in UNIQUE:
+		for w in st.hold:
+			if st.hold[w] == item and not st.hidden.has(w):
+				_sight_say("%s 两个%s %d" % [ev.id, item, c.line], "%s %s 和 %s 手里同时有%s。先 > 拿 %s 空（或者写递过去）" % ["%s:%d" % [ev.file, c.line], Cast.short_name(who), Cast.short_name(w), item, Cast.short_name(w)])
+	st.hold[who] = item
+
+
 func _sight_look(ev: Dictionary, n: Dictionary, st: Dictionary, node: Node3D) -> void:
 	var line: int = n.line
 	var where := "%s:%d" % [ev.file, line]
+	if not st.dark:
+		st.started = true
+	# 特写、双人、全景镜头外的人说话：main.gd 的 show_line 会切到对着 TA 的过肩镜头（和下面"换人说话"一样算重新取景）
+	if st.shot in ["fixed", "fixed_old"] and not st.framed.is_empty() and Cast.PEOPLE.has(n.who) and not st.hidden.has(n.who) and n.who not in st.framed:
+		st.shot = "talk"
+		st.framed = []
 	# 人物里看得见的人说话：过肩镜头转过去对着 TA（main.gd 的 show_line）
 	var reframes: bool = Cast.PEOPLE.has(n.who) and not st.hidden.has(n.who) and st.shot in ["", "talk", "talk_old"]
 	if st.shot.ends_with("_old") and not st.dark and st.moved and not reframes:
@@ -333,17 +414,13 @@ func _sight_look(ev: Dictionary, n: Dictionary, st: Dictionary, node: Node3D) ->
 		if not node.get_world_3d().direct_space_state.intersect_shape(q, 1).is_empty():
 			var p: Vector3 = st.at[who]
 			_sight_say("%s 陷 %s %s" % [ev.id, who, p], "%s %s 站着陷进了家具里 (%.1f, %.1f)。本来该坐的话加 > 动作 %s 坐，不然换个位置" % [where, Cast.short_name(who), p.x, p.z, Cast.short_name(who)])
-	# 坐着的人：屁股底下得有东西（椅子、沙发、长凳、床、台阶）
-	var seat := BoxShape3D.new()
-	seat.size = Vector3(0.6, 0.3, 0.6)
-	q.shape = seat
+	# 坐着的人：得坐在座位上（课桌椅、长凳、沙发、床、写了 seat 的台阶），坐下时才会自动对正
 	for who in st.seat:
 		if st.hidden.has(who) or not st.at.has(who):
 			continue
-		q.transform = Transform3D(Basis(), st.at[who] + Vector3(0, 0.3, 0))
-		if node.get_world_3d().direct_space_state.intersect_shape(q, 1).is_empty():
+		if PlaceBuilder.seat_at(node, st.at[who]) == null:
 			var p: Vector3 = st.at[who]
-			_sight_say("%s 空坐 %s %s" % [ev.id, who, p], "%s %s 坐在空气里 (%.1f, %.1f)，那儿没有椅子" % [where, Cast.short_name(who), p.x, p.z])
+			_sight_say("%s 空坐 %s %s" % [ev.id, who, p], "%s %s 坐的地方不是座位 (%.1f, %.1f)。坐到椅子、长凳、沙发上，或者在 places.gd 给那样东西写 seat" % [where, Cast.short_name(who), p.x, p.z])
 
 
 # 事件开头场上有没有路人：上学日早上下午有 extras，周末下午有 weekend_extras（和 main.gd 一样）
@@ -434,7 +511,10 @@ func _walk_through(ev: Dictionary, cmds: Array, node: Node3D) -> void:
 					at[c.args[0]] = marks[place]
 
 
+# 从座位上站起来走、走过去坐下：起点、终点在长凳、椅子里面，头尾 0.6 米不查
 func _clear_path(node: Node3D, a: Vector3, b: Vector3) -> bool:
+	var skip_a := 0.6 if PlaceBuilder.seat_at(node, a) != null else 0.0
+	var skip_b := 0.6 if PlaceBuilder.seat_at(node, b) != null else 0.0
 	var shape := CapsuleShape3D.new()
 	shape.radius = 0.24   # 比站着时窄一点：过道里走，蹭到桌边没关系
 	shape.height = 1.4
@@ -443,7 +523,10 @@ func _clear_path(node: Node3D, a: Vector3, b: Vector3) -> bool:
 	q.collision_mask = 1 | 4
 	var steps := int(a.distance_to(b) / 0.15) + 1
 	for i in range(1, steps + 1):
-		q.transform = Transform3D(Basis(), a.lerp(b, float(i) / steps) + Vector3(0, 0.95, 0))
+		var at := a.lerp(b, float(i) / steps)
+		if at.distance_to(a) < skip_a or at.distance_to(b) < skip_b:
+			continue
+		q.transform = Transform3D(Basis(), at + Vector3(0, 0.95, 0))
 		if not node.get_world_3d().direct_space_state.intersect_shape(q, 1).is_empty():
 			return false
 	return true
@@ -620,7 +703,10 @@ func _check_places() -> void:
 			entries["from " + k] = data.from[k]
 		var standing := {}   # 站着的人（坐着的人本来就在椅子上）
 		for k in data.get("spots", {}):
-			standing[k] = data.spots[k]
+			if k in data.get("seated", []):
+				_ok(PlaceBuilder.seat_at(node, Vector3(data.spots[k].x, 0, data.spots[k].y)) != null, "%s 的 %s 写了坐着，但那儿没有座位" % [m, k])
+			else:
+				standing[k] = data.spots[k]
 		var crowds: Array = []
 		for k in data.get("crowds", {}):
 			crowds.append_array(data.crowds[k])

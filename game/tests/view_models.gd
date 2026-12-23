@@ -1,9 +1,11 @@
 # 开发用：把所有角色摆成一排截图看效果。
 #   godot --path game --always-on-top -s res://tests/view_models.gd -- --out=目录
 # 加上 --casual：看便服。加上 --avatars：只重新生成手机里用的头像 assets/avatars/*.png（改了角色长相以后跑一次，再打开一次编辑器导入）。
+# 加上 --items：手里拿的每样东西拍一张（站着、坐着、侧面），看有没有穿过手。
 extends SceneTree
 
 const Person := preload("res://scripts/person.gd")
+const Items := preload("res://scripts/items.gd")
 
 var out := "/tmp/models"
 
@@ -80,6 +82,10 @@ func _run() -> void:
 		await _avatars(people, ids, cam)
 		quit()
 		return
+	if "--items" in OS.get_cmdline_user_args():
+		await _items(people, cam)
+		quit()
+		return
 	# 脸部特写
 	for i in people.size():
 		var p: Node3D = people[i]
@@ -123,6 +129,28 @@ func _run() -> void:
 	cam.look_at(Vector3(people[0].position.x + 0.4, 1.2, 0))
 	await _shot("game_view")
 	quit()
+
+
+# 拿东西：小满站着、周野坐着、苏晚站着从侧面看、听雨靠着、大壮说着话，五个人拿同一样东西
+func _items(people: Array, cam: Camera3D) -> void:
+	var cast := [people[1], people[2], people[5], people[3], people[4]]
+	for q in people:
+		q.visible = q in cast
+	for i in cast.size():
+		cast[i].position = Vector3((i - 2) * 0.75, 0, 0)
+	cast[1].pose = "sit"
+	cast[2].rotation.y = PI / 2
+	cast[3].pose = "lean"
+	cast[3].rotation.y = 0.5
+	cast[4].talking = true
+	cast[4].rotation.y = -0.4
+	cam.fov = 34
+	cam.position = Vector3(0, 1.15, 3.0)
+	cam.look_at(Vector3(0, 0.95, 0))
+	for id in Items.ITEMS:
+		for q in cast:
+			q.take(id)
+		await _shot("item_" + id)
 
 
 # 手机里的头像：每个人拍一张脸，裁成方形

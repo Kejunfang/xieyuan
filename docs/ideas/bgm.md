@@ -1,7 +1,7 @@
 # 背景音乐清单和生成用的 prompt
 
 > 放法：生成好的 mp3 改成下面的名字，放进根目录 **`assets/music/`**（原文件，不提交），然后运行 `python3 tools/prepare_music.py`（只换一首就在后面写名字，比如 `python3 tools/prepare_music.py sea`）。
-> 它会去掉首尾静音、统一音量、把循环的曲子首尾接好、压小，输出到 `game/assets/music/`，再用 Godot 打开一次工程让它导入。
+> 它会去掉首尾静音、统一音量、把循环的曲子首尾接好、转成 ogg 压小（mp3 首尾有编码器补的空白，循环时会顿一下），输出到 `game/assets/music/`，再让 Godot 导入一遍、把循环的曲子设成导入时就循环。要装 ffmpeg 和 Blender（用 Blender 自带的 Vorbis 编码器）。
 > 20 首都已经接好：第一组按地点和时段自动换（`room` 是周末在家，`after` 是晚会以后的早上），第二组由剧本里的 `> 音乐 名字` 切换。`turn`、`ending` 只放一遍，其余循环。
 
 ## 每条 prompt 后面都接上这一段（让整张原声听起来是一套）

@@ -114,6 +114,7 @@ func _ready() -> void:
 	add_child(ui)
 	ui.button.connect(_on_button)
 	music = Music.new()
+	music.once_done.connect(_on_music_once_done)
 	add_child(music)
 
 	var shots := ""
@@ -191,6 +192,7 @@ func finish() -> void:
 		"谢谢你玩到这里。",
 		"这三十天，你陪过的人：" + ("、".join(met) if met else "谁也没有"),
 	]
+	lines.append_array(state.card)   # 剧本 [卡片 …]：真结局最后那一行
 	if debug:
 		lines.append("（调试：小满对你 %d，小满对周野 %d）" % [state.love.me, state.love.zhou])
 	ui.set_hud(false)
@@ -208,7 +210,7 @@ func start_slot() -> void:
 	busy = true
 	player.visible = true   # 转折点那一段会把"我"藏起来
 	ui.set_controls_visible(false)
-	enter(world.default_place())
+	enter(_slot_place())
 	state.save()
 	ui.fade(false, 0.3)
 	ui.set_hud(false)
@@ -224,6 +226,15 @@ func start_slot() -> void:
 		await roll_random()
 	_start_guide()
 	busy = false
+
+
+# 时段一开始在哪：有固定剧情就直接在那儿开始，不先在自己房间露一下脸、再跳到学校去（生日那晚、晚会那晚）。
+# 约好的事不算：要先在平常的地方"想起来"（旁白提醒），再过去
+func _slot_place() -> String:
+	var first: Array = world.autos()
+	if not first.is_empty() and first[0].map != "":
+		return first[0].map
+	return world.default_place()
 
 
 # 固定剧情一个接一个播（前一个播完，后一个的"之后"才满足，所以每次重新找）。
@@ -303,7 +314,7 @@ func _keep_date() -> bool:
 func end_slot() -> void:
 	busy = true
 	ui.set_controls_visible(false)
-	_end_guide()
+	_pause_guide()
 	state.slot += 1
 	if state.slot > 2:
 		state.slot = 0
@@ -476,14 +487,13 @@ var _talk_with := ""
 var _staged := false         # 正在播走位和镜头都由剧本安排的事件
 var _music_back := false     # 事件放过自己的曲子：回到自由走动时换回这个地方的音乐
 var _fixed_shot := false     # 剧本指定了镜头：换人说话时镜头和朝向都不自动动，直到 > 过肩
+var _framed: Array = []       # 特写、双人镜头对着谁（全景是 ["全景"]，谁都不算）。镜头外看得见的人一开口，就切到对着 TA 的过肩镜头
 
 
 func _face_each_other(who: String) -> void:
 	var entry: Dictionary = people[who]
-	if entry.look.pose == "":   # 坐着、靠着、写字的时候不转身
-		entry.look.face(player.global_position)
-	if me.pose == "":
-		me.face(entry.body.global_position)
+	_turn_to(entry.look, player.global_position)
+	_turn_to(me, entry.body.global_position)
 	_talk_with = who
 	if player.position.distance_to(entry.body.position) > TALK_SHOT_MAX:
 		rig.close_shot(entry.body, entry.look.top(), entry.look.facing())   # 隔得远，过肩只能看到一个小人
@@ -492,12 +502,22 @@ func _face_each_other(who: String) -> void:
 	rig.talk_shot(player, entry.body, entry.look.top(), me.top(), _staged)
 
 
+# 站着的人转过身去；坐着、靠着、写字的人只转头
+func _turn_to(look: Node3D, at: Vector3) -> void:
+	if look.can_turn():
+		look.head_toward(null)
+		look.face(at)
+	else:
+		look.head_toward(at)
+
+
 func _end_talk() -> void:
 	rig.end_shot()
 	rig.end_talk()
 	_fixed_shot = false
 	_staged = false
 	me.pose = ""
+	me.head_toward(null)
 	_talk_with = ""
 	_fireworks("停")
 	me.clear_mood()
@@ -507,6 +527,7 @@ func _end_talk() -> void:
 		people[who].look.talking = false
 		people[who].look.clear_mood()
 		people[who].look.take("")
+		people[who].look.head_toward(null)
 
 
 # ---------- 地点 ----------
@@ -514,7 +535,7 @@ func enter(map: String, from := "") -> void:
 	if place:
 		place.queue_free()
 		remove_child(place)
-	place = PlaceBuilder.build(map, font)
+	place = PlaceBuilder.build(map, font, state.left(), state.slot)
 	add_child(place)
 	if place.has_meta("sea"):
 		place.get_meta("sea").visible = state.left() in SEA_DAYS
@@ -575,6 +596,11 @@ func _spawn(who: String, at: Vector2, ev) -> void:
 	var data: Dictionary = Places.PLACES[state.loc]
 	var c: Vector2 = data.size / 2 - at
 	look.rotation.y = atan2(c.x, c.y) + randf_range(-0.6, 0.6)
+	if who in data.get("seated", []):   # 坐在自己的座位上（只用在课桌椅这种一个朝向的座位：刚搭好地图，物理还查不到东西，长凳的两个朝向分不出来）
+		look.sitting = true
+		var yaw = PlaceBuilder.seat_yaw(place, body.position, look.rotation.y)
+		if yaw != null:
+			look.rotation.y = yaw
 	var mark := _has_story(who, ev)
 	look.show_mark(mark)
 	people[who] = {"body": body, "look": look, "ev": ev, "mark": mark}
@@ -731,6 +757,18 @@ func _apply_time() -> void:
 			o.position = pos
 			place.add_child(o)
 			lamps.append(o)
+
+
+# 转折那首只放一遍的曲子放完了：在自由走动就换回这里的音乐，还在剧情里就接一首安静的。
+# 片尾曲放完就安静下来（谢幕卡片上不再接别的）
+func _on_music_once_done(track: String) -> void:
+	if track == "ending":
+		return
+	if busy:
+		music.play("quiet")
+		_music_back = true
+	else:
+		_play_music()
 
 
 func _play_music() -> void:
@@ -956,12 +994,13 @@ func talk(who: String) -> void:
 	var choices := []
 	var evs := []
 	var solo = opts.story if opts.story else opts.daily
+	# 有新剧情的（头顶闪"!"）和平常的相处，选项上写清楚
 	if solo:
-		choices.append("一起度过")
+		choices.append("一起度过（新剧情）" if opts.story else "一起度过（日常）")
 		evs.append(solo)
 	if opts.group:
 		var others: Array = opts.group.cast.filter(func(w): return w != who).map(func(w): return Cast.short_name(w))
-		choices.append("叫上" + "、".join(others) + "一起")
+		choices.append("叫上" + "、".join(others) + "一起（新剧情）")
 		evs.append(opts.group)
 	if not choices.is_empty():
 		choices.append("下次吧")
@@ -971,7 +1010,7 @@ func talk(who: String) -> void:
 		var i: int = await ui.choose("要和%s一起度过%s吗？" % [Cast.short_name(who), when], choices)
 		if i < evs.size():
 			ui.hide_dialog()
-			_guide_did.talk = true
+			_guide_mark("talk")
 			await run_event(evs[i], true)
 			return
 		var decline = world.pick_decline(who, state.loc)
@@ -980,7 +1019,7 @@ func talk(who: String) -> void:
 	ui.hide_dialog()
 	_end_talk()
 	refresh()
-	_guide_did.talk = true
+	_guide_mark("talk")
 	busy = false
 
 
@@ -1039,7 +1078,7 @@ func open_atlas() -> void:
 	if picked != "" and picked != state.loc:
 		await ui.wipe(func(): enter(picked))
 		state.save()
-	_guide_did.map = true
+	_guide_mark("map")
 	busy = false
 
 
@@ -1047,7 +1086,7 @@ func open_phone() -> void:
 	busy = true
 	ui.set_controls_visible(false)
 	await ui.phone(state)
-	_guide_did.phone = true
+	_guide_mark("phone")
 	state.save()
 	_update_hud()
 	busy = false
@@ -1055,7 +1094,7 @@ func open_phone() -> void:
 
 func menu_time() -> void:
 	busy = true
-	_guide_did.time = true
+	_guide_mark("time")
 	ui.set_controls_visible(false)
 	var label: String = ["结束早上", "结束下午", "睡觉（结束这一天）"][state.slot]
 	var i: int = await ui.choose("要结束这个时段吗？", [label, "继续逛逛"])
@@ -1071,10 +1110,15 @@ func show_line(who: String, mood: String, text: String) -> void:
 	var look: Node3D = me if who == "me" else (people[who].look if people.has(who) else null)
 	if look:
 		look.mood(mood)   # 没写表情就回到平常脸
+	# 特写、双人镜头外的人说话：玩家看不到是谁在说，所以换成过肩镜头对着 TA。
+	# 全景只用来交代场面，人一开口也切过去（远远的一群人里看不出是谁在说）
+	if look and who != "me" and _fixed_shot and not _framed.is_empty() and who not in _framed and look.is_visible_in_tree() and rig.focus == player:
+		_fixed_shot = false
+		_framed = []
+		_talk_with = ""
 	# > 藏 起来的人说话是画外音（比如隔着门听见的）：镜头不去对着看不见的人
 	if look and who != "me" and not _fixed_shot and look.is_visible_in_tree():
-		if look.pose == "":   # 坐着、靠着、写字的时候不转身
-			look.face(player.global_position)
+		_turn_to(look, player.global_position)   # 坐着、靠着、写字的时候只转头
 		# 换了一个人说话：镜头转过去对着他（还是从玩家角色肩后）
 		if who != _talk_with and rig.focus == player:
 			_face_each_other(who)
@@ -1123,6 +1167,8 @@ func run_command(name: String, args: Array) -> void:
 			_body(who).position = _where(args[1])
 			_body(who).visible = true
 			_look(who).pose = ""   # 换了地方就重新站好，要坐下再写 > 动作
+			_look(who).sitting = false
+			_look(who).head_toward(null)
 			_look(who).velocity_hint = Vector3.ZERO
 			if args.size() > 2:
 				_look(who).face(_where(args[2]))
@@ -1136,12 +1182,20 @@ func run_command(name: String, args: Array) -> void:
 			_walk(who, stops.map(_where), RUN_SPEED if name == "跑" else WALK_SPEED * 0.8)
 			if wait and await ui.skippable_wait(func(): return not _walks.has(who)):
 				_finish_walks()
-		"看":
-			_look(Cast.person_id(args[0])).turn_to(_where(args[1]))
+		"看":   # 站着的人转身；坐着、靠着、写字的人转头
+			var look := _look(Cast.person_id(args[0]))
+			if look.can_turn():
+				look.head_toward(null)
+				look.turn_to(_where(args[1]))
+			else:
+				look.head_toward(_where(args[1]))
 		"藏":   # 这一幕里先不出现（再写 > 站 就回来了）
 			_body(Cast.person_id(args[0])).visible = false
 		"动作":
-			_look(Cast.person_id(args[0])).pose = Person.POSES.get(args[1], "")   # "停"：恢复平常站姿
+			var who := Cast.person_id(args[0])
+			_look(who).pose = Person.POSES.get(args[1], "")   # "停"：恢复平常站姿
+			if args[1] == "坐":
+				_sit_down(who)
 		"路人":
 			# > 路人 来 晚会：换成地图 crowds 里写好的那一群人（人多的大场面）。
 			# 平时这个时段没有路人（晚上、周末）的，剧本叫了也照平时的样子请过来
@@ -1162,24 +1216,47 @@ func run_command(name: String, args: Array) -> void:
 		"特写":
 			var who := Cast.person_id(args[0])
 			_fixed_shot = true
+			_framed = [who]
 			rig.close_shot(_body(who), _look(who).top(), _look(who).facing())
-		"背影":
+		"背影":   # 从背后看一个人（多半是看着 TA 走远、看着 TA 投篮）：别人说话也不切
 			var who := Cast.person_id(args[0])
 			_fixed_shot = true
+			_framed = []
 			rig.back_shot(_body(who), _look(who).top(), _look(who).facing(), args.size() > 1 and args[1] == "仰拍")
 		"双人":
 			_fixed_shot = true
 			var a := Cast.person_id(args[0])
 			var b := Cast.person_id(args[1])
-			rig.two_shot(_body(a), _body(b), minf(_look(a).top(), _look(b).top()),
+			_framed = [a, b]
+			rig.two_shot(_body(a), _body(b), _look(a).top(), _look(b).top(),
 				Vector3(sin(_look(a).facing()) + sin(_look(b).facing()), 0, cos(_look(a).facing()) + cos(_look(b).facing())))
 		"全景":
 			_fixed_shot = true
+			_framed = ["全景"]
 			_wide_shot()
 		"过肩":
 			_fixed_shot = false
 			_talk_with = ""
 			_face_each_other(Cast.person_id(args[0]))
+
+
+# 坐下：对正座位。长凳、沙发、课桌椅都只能朝一定的方向坐，不会横着、反着坐。
+# 同一条长凳上已经坐了人的，挨着 TA 朝同一边坐
+func _sit_down(who: String) -> void:
+	var look := _look(who)
+	var at := _body(who).global_position
+	var seat = PlaceBuilder.seat_at(place, at)
+	if seat == null:
+		return
+	var yaw = PlaceBuilder.seat_yaw(place, at, look.facing())
+	for w in people.keys() + ["me"]:
+		var other := _look(w)
+		if w == who or not (other.pose == "sit" or other.sitting) or not _body(w).visible:
+			continue
+		if PlaceBuilder.seat_at(place, _body(w).global_position) == seat \
+				and seat.yaws.any(func(y): return absf(angle_difference(y, other.rotation.y)) < 0.1):
+			yaw = other.rotation.y
+	look.set_yaw(yaw)
 
 
 # 转折点那一分钟：玩家操控别人（周野）走到某个位置。
@@ -1286,6 +1363,7 @@ func _walk(who: String, stops: Array, speed: float) -> void:
 	var body := _body(who)
 	var look := _look(who)
 	look.pose = ""
+	look.sitting = false
 	_walks[who] = stops.back()
 	for to: Vector3 in stops:
 		while _walks.has(who) and is_instance_valid(body) and body.position.distance_to(to) > 0.01:
@@ -1314,18 +1392,19 @@ func _wide_shot() -> void:
 	rig.wide_shot(sum, data.size, data.get("wall_h", 4.0), data.get("wide_south", false))
 
 
-# ---------- 新手引导：第一天早上，一步一步，真的做到了才进下一步 ----------
+# ---------- 新手引导：从第一天早上开始，一步一步，真的做到了才进下一步 ----------
+# 做到哪一步存在存档里（state.guide）：中途选了"一起度过"、时段过去了，下个时段接着教
 # [做到了什么, 电脑上的说明, 触屏上的说明]
 const GUIDE := [
 	["move", "按 W A S D 或方向键走动。", "推左边的摇杆走动。"],
 	["turn", "按住鼠标拖动，或者用 J / L 左右转、I / K 上下看，转动镜头看看四周。", "拖动屏幕右半边，转动镜头看看四周。"],
 	["run", "按住 Shift 再走，就是跑。", "摇杆推到底，就是跑。"],
-	["talk", "走到小满或周野身边，按空格和 TA 说话。闲聊不花时间。", "走到小满或周野身边，点右下角的「说话」按钮和 TA 说话。闲聊不花时间。"],
+	["talk", "走到小满或周野身边，按空格和 TA 说话。闲聊不花时间；聊完会问要不要「一起度过」，选了，这个时段就过去了。", "走到小满或周野身边，点右下角的「说话」和 TA 说话。闲聊不花时间；聊完会问要不要「一起度过」，选了，这个时段就过去了。"],
 	["map", "按 M 打开地图，看看大家都在哪。选一个地方可以直接过去，再按 M 关掉。", "点右上角的「地图」，看看大家都在哪。点一个地方可以直接过去。"],
-	["phone", "按 P 拿出手机。按 1 2 3 切换通讯录、短信、日历，再按 P 收起。", "点右上角的「手机」，看看通讯录、短信和日历。"],
-	["time", "每天有早上、下午、晚上三个时段。选择和某人「一起度过」，这个时段就过去了；头顶闪「!」的人有新的故事。也可以按 T 直接结束时段。", "每天有早上、下午、晚上三个时段。选择和某人「一起度过」，这个时段就过去了；头顶闪「!」的人有新的故事。也可以点「时间」直接结束时段。"],
+	["phone", "按 P 拿出手机。按 1 2 切换短信、日历，W / S 上下翻，再按 P 收起。", "点右上角的「手机」，看看短信和日历。"],
+	["time", "每天有早上、下午、晚上三个时段。头顶闪「!」的人有新的剧情；没有「!」，一起度过就是平常的相处。也可以按 T 直接结束时段。", "每天有早上、下午、晚上三个时段。头顶闪「!」的人有新的剧情；没有「!」，一起度过就是平常的相处。也可以点「时间」直接结束时段。"],
 ]
-var _guide_at := -1      # 第几步，-1 = 没在引导
+var _guide_at := -1      # 正在显示第几步，-1 = 没在显示
 var _guide_did := {}     # 已经做过的事
 var _guide_walked := 0.0
 var _guide_ran := 0.0
@@ -1333,14 +1412,30 @@ var _guide_since := 0.0
 
 
 func _start_guide() -> void:
-	if state.left() != 30 or state.slot != 0 or state.has_flag("guide_done"):
+	if state.guide >= GUIDE.size() or state.has_flag("guide_done"):
 		return
 	_guide_did = {}
 	_guide_walked = 0.0
 	_guide_ran = 0.0
 	_guide_since = rig.now()
-	_guide_at = 0
+	_guide_at = state.guide
 	_show_guide()
+
+
+# 做了某件事。正好是现在这一步的话马上记进存档：时段接着就要结束（一起度过、结束时段），来不及等 _update_guide
+func _guide_mark(key: String) -> void:
+	_guide_did[key] = true
+	if _guide_at >= 0 and GUIDE[_guide_at][0] == key:
+		state.guide = _guide_at + 1
+		if state.guide == GUIDE.size():
+			state.add_flag("guide_done")
+
+
+# 时段结束：先收起来，下个时段从存档里记的那一步接着教
+func _pause_guide() -> void:
+	if _guide_at >= 0:
+		_guide_at = -1
+		ui.guide(0, 0, "")
 
 
 func _show_guide() -> void:
@@ -1365,16 +1460,19 @@ func _update_guide() -> void:
 		_guide_did.turn = true
 	if _guide_did.has(GUIDE[_guide_at][0]):
 		_guide_at += 1
+		state.guide = maxi(state.guide, _guide_at)
 		if _guide_at == GUIDE.size():
 			_end_guide()
 		else:
 			_show_guide()
 
 
+# 做完了，或者点了"跳过"
 func _end_guide() -> void:
+	state.guide = GUIDE.size()
+	state.add_flag("guide_done")
 	if _guide_at >= 0:
 		_guide_at = -1
-		state.add_flag("guide_done")
 		ui.guide(0, 0, "")
 
 
@@ -1470,7 +1568,6 @@ func _screenshot_tour(dir: String) -> void:
 	await shot.call("ui_choose")
 	ui._pick(2)
 	ui.hide_dialog()
-	state.add_note("xiaoman", "嗓子不好，别请冰的")
 	state.rel.xiaoman = 1
 	state.day = 3
 	for m in [["高三（2）班", "xiaoman", "志愿意向表周一前交给我哦～还没填的同学抓紧！"], ["高三（2）班", "", "林小满 撤回了一条消息"],
@@ -1483,12 +1580,10 @@ func _screenshot_tour(dir: String) -> void:
 	await shot.call("ui_phone_group")
 	ui._phone_open_chat("zhouye")
 	await shot.call("ui_phone_chat")
-	ui._phone_show(0)
-	await shot.call("ui_phone_contacts")
-	ui._phone_show(2)
+	ui._phone_show(1)
 	await shot.call("ui_phone_calendar5")
 	ui._ph_month = 6
-	ui._phone_show(2)
+	ui._phone_show(1)
 	await shot.call("ui_phone_calendar6")
 	ui._phone_done.emit()
 	await get_tree().process_frame

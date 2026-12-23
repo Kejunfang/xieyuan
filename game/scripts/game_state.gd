@@ -2,7 +2,8 @@
 extends RefCounted
 
 static var save_path := "user://save.json"   # 自动试玩时换成别的文件，不碰真存档
-const VERSION := 2  # 改了存档结构就加一，旧存档不会读错
+const VERSION := 3  # 改了存档结构就加一，旧存档不会读错（from_dict 能读的旧版本在 OLD 里）
+const OLD := [2]
 
 var day := 0          # 0 = 倒数第 30 天
 var slot := 0         # 0 早上 1 下午 2 晚上
@@ -13,7 +14,8 @@ var flags: Array = []
 var done: Array = []   # 发生过的事件
 var seen := {}         # 闲聊、日常同行看过几次
 var daily := {}        # 和谁最近一次日常同行是哪天 {who: day}（一天最多一次）
-var notes := {}        # 手机通讯录备注 {who: [文字]}
+var guide := 0         # 新手引导做到第几步（main.gd 的 GUIDE；跳过或做完就不再出现）
+var card: Array = []   # 印在最后谢幕卡片上的话（剧本 [卡片 …]）
 var messages: Array = []  # 短信 [{chat, who, text, day, slot}]。chat：哪个会话（人的 id，或群名）；who 空 = 系统提示（撤回了一条消息）
 var unread := {}       # {会话: 未读几条}
 var dates: Array = []  # 答应了、还没赴的约（邀约事件的名字）
@@ -44,25 +46,16 @@ func unread_total() -> int:
 	return n
 
 
-func add_note(who: String, text: String) -> bool:
-	var list: Array = notes.get(who, [])
-	if text in list:
-		return false
-	list.append(text)
-	notes[who] = list
-	return true
-
-
 func to_dict() -> Dictionary:
 	return {
 		"v": VERSION, "day": day, "slot": slot, "loc": loc, "rel": rel, "love": love,
-		"flags": flags, "done": done, "seen": seen, "daily": daily, "notes": notes,
+		"flags": flags, "done": done, "seen": seen, "daily": daily, "guide": guide, "card": card,
 		"messages": messages, "unread": unread, "dates": dates, "pending": pending,
 	}
 
 
 func from_dict(d: Dictionary) -> bool:
-	if int(d.get("v", 0)) != VERSION:
+	if int(d.get("v", 0)) != VERSION and int(d.get("v", 0)) not in OLD:
 		return false
 	day = int(d.day)
 	slot = int(d.slot)
@@ -80,7 +73,8 @@ func from_dict(d: Dictionary) -> bool:
 	var dd: Dictionary = d.get("daily", {})   # 旧存档没有这一项
 	for k in dd:
 		daily[k] = int(dd[k])
-	notes = d.notes
+	guide = int(d.get("guide", 0))   # 第 2 版存档没有这两项（也不存通讯录了）
+	card = d.get("card", [])
 	messages = d.messages.map(func(m): return {"chat": m.chat, "who": m.who, "text": m.text, "day": int(m.day), "slot": int(m.slot)})
 	unread = {}
 	for k in d.unread:
