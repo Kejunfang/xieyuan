@@ -50,7 +50,8 @@ float corner(float d) {
 }
 
 float room_ao() {
-	if (room_size.x < 0.1) {
+	// 室外，或者在屋子外面（商场窗外的街、楼梯井底下）：不压暗
+	if (room_size.x < 0.1 || any(lessThan(world_pos.xz, vec2(-0.3))) || any(greaterThan(world_pos.xz, room_size.xz + 0.3)) || world_pos.y < -0.3) {
 		return 1.0;
 	}
 	vec3 n = abs(world_normal);

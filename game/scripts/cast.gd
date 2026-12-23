@@ -13,6 +13,8 @@ const ME_COLOR := Color("#4d7cc1")
 
 # 不在地图上出现、只说话的人。要加新的，写在这里。
 const EXTRAS := ["班主任", "妈妈", "店员", "教练", "同学", "广播", "摄影师", "老板", "语文老师", "监考老师", "小满妈妈", "奶奶", "医生", "校医", "主持人"]
+# 上面这些人里有模型的：剧本 人物： 里可以写，会真的站到台上（id 是 "extra:名字"）。名字 → assets/characters/ 里的模型
+const MODELED := {"奶奶": "grandma"}
 
 const PLACES := {
 	"classroom": "教室",
@@ -24,9 +26,16 @@ const PLACES := {
 	"road": "放学路上",
 	"mall": "商场",
 	"bedroom": "自己的房间",
+	"hall": "礼堂",
+	# 下面这几处只在剧情里去（大地图上没有）
+	"stairwell": "礼堂后楼梯",
+	"clinic": "体检中心",
+	"hospital": "医院",
+	"tingyu_home": "听雨家楼下",
+	"seaside": "海边",
 }
-# 地图里地点栏的顺序
-const PLACE_ORDER := ["classroom", "corridor", "library", "rooftop", "playground", "cafeteria", "road", "mall", "bedroom"]
+# 地图里地点栏的顺序。不在这里的地点只在剧情里去
+const PLACE_ORDER := ["classroom", "corridor", "library", "rooftop", "playground", "hall", "cafeteria", "road", "mall", "bedroom"]
 
 const SLOT_NAMES := ["早上", "下午", "晚上"]
 const WEEK := ["周一", "周二", "周三", "周四", "周五", "周六", "周日"]

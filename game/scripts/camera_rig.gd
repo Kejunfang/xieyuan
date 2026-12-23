@@ -150,11 +150,16 @@ func close_shot(who: Node3D, top: float, facing: float) -> void:
 
 
 # 从一个人背后看向 TA 看的地方。up：镜头放低，往上看天
-func back_shot(who: Node3D, top: float, facing: float, up := false) -> void:
+# aim：高处的一个点（楼上的窗）：从肩膀后面低低地往上对着它，人在画面下边
+func back_shot(who: Node3D, top: float, facing: float, up := false, aim = null) -> void:
 	var head := who.global_position + Vector3.UP * (top - 0.5 if up else top + 0.1)
 	var f := Vector3(sin(facing), 0, cos(facing))
 	var side := f.cross(Vector3.UP)
-	_set_shot(_clip(head, head - f * 1.6 + side * 0.7), head + f * 8.0 + Vector3.UP * (1.1 if up else -0.5), 0.4, 50.0)
+	var at: Vector3 = head + f * 8.0 + Vector3.UP * (1.1 if up else -0.5)
+	if aim != null:
+		at = aim
+		head.y = who.global_position.y + top - 1.0
+	_set_shot(_clip(head, head - f * 1.6 + side * 0.7), at, 0.4, 50.0)
 
 
 # 两个人都在画面里，从侧面看。front：两人一起朝着的方向（并排坐着时从正面拍）；面对面就是零。
@@ -188,6 +193,8 @@ func two_shot(a: Node3D, b: Node3D, top_a: float, top_b: float, front := Vector3
 			for h in heads:
 				if not _seen(got, h, skip):
 					score -= 1.5
+			if _in_someone(got, skip):
+				score -= 3.0   # 镜头钻进了旁边别人的身体里
 			if score > best_score + 0.05:
 				best = got
 				best_score = score
@@ -227,6 +234,18 @@ func _clip(from: Vector3, to: Vector3, mask := 1, margin := 0.25) -> Vector3:
 
 
 # 从 from 看 to，中间有没有东西挡着。skip：不算的身体（被拍的人自己）
+# 这个位置是不是在别人身上（射线从身体里面打出去碰不到这个身体，_seen 查不出来）
+func _in_someone(at: Vector3, skip: Array) -> bool:
+	var q := PhysicsShapeQueryParameters3D.new()
+	var ball := SphereShape3D.new()
+	ball.radius = 0.35
+	q.shape = ball
+	q.transform = Transform3D(Basis(), at)
+	q.collision_mask = 2 | 8
+	q.exclude = skip
+	return not get_world_3d().direct_space_state.intersect_shape(q, 1).is_empty()
+
+
 func _seen(from: Vector3, to: Vector3, skip: Array) -> bool:
 	var q := PhysicsRayQueryParameters3D.create(from, to, SIGHT)
 	q.exclude = skip

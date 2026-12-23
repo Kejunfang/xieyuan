@@ -404,6 +404,143 @@ static func decor(b, root: Node3D, p: Dictionary, rng: RandomNumberGenerator) ->
 			put.call(Vector3(0.03, 0.2, 0.03), Vector3(0, 0.1, 0), DARK)
 			put.call(Vector3(0.52, 0.32, 0.03), Vector3(0, 0.32, 0), DARK, true)
 			put.call(Vector3(0.48, 0.28, 0.01), Vector3(0, 0.32, 0.02), Color("#cfe2ee"), false, 0.3)
+		"flags":     # 一串彩旗：从这里沿 x 方向拉 w 米，中间垂下来 sag 米
+			var w: float = p.w
+			var sag: float = p.get("sag", 0.35)
+			var n := int(w / 0.34)
+			var cols := [Color("#d9534f"), Color("#f2c94c"), Color("#4a7fc1"), Color("#6fb36a"), Color("#f4f1ea")]
+			for k in 12:
+				var t0 := k / 12.0
+				var t1 := (k + 1) / 12.0
+				var a := Vector3(w * t0 - w / 2, -sag * 4 * t0 * (1 - t0), 0)
+				var e := Vector3(w * t1 - w / 2, -sag * 4 * t1 * (1 - t1), 0)
+				b.box_x(Vector3(a.distance_to(e), 0.012, 0.012), xf * Transform3D(Basis(Vector3.BACK, atan2(e.y - a.y, e.x - a.x)), (a + e) / 2), DARK, false)
+			for i in n:
+				var t := (i + 0.5) / n
+				var at_ := Vector3(w * t - w / 2, -sag * 4 * t * (1 - t) - 0.12, 0)
+				b.box_x(Vector3(0.17, 0.17, 0.004), xf * Transform3D(Basis(Vector3.BACK, PI / 4), at_), cols[i % cols.size()], false)
+		"balloons":  # 一束气球，绳子拴在 tie 高度（默认往下一米）
+			var n: int = p.get("n", 5)
+			var cols := [Color("#e86a6a"), Color("#f2c94c"), Color("#6aa7e8"), Color("#f4f1ea"), Color("#ef9fbc")]
+			var tie: float = p.get("tie", -1.0)
+			for i in n:
+				var a: float = TAU * i / n + p.x
+				var off := Vector3(cos(a) * 0.16, (i % 2) * 0.14, sin(a) * 0.16)
+				ball(root, xf * off, Vector3(0.27, 0.33, 0.27), cols[(i + int(p.z)) % cols.size()])
+				var low := Vector3(0, tie, 0)
+				var top := off - Vector3(0, 0.16, 0)
+				b.box_x(Vector3(0.006, top.distance_to(low), 0.006), xf * Transform3D(Basis(Vector3.BACK, -atan2(top.x - low.x, top.y - low.y)), (top + low) / 2), Color("#e8e4da"), false)
+		"arch":      # 气球拱门：半圆，宽 w，两种颜色交替
+			var r: float = p.w / 2
+			var n := int(r * PI / 0.3)
+			var cols := [p.get("c", Color("#d9534f")), p.get("c2", Color("#f4f1ea"))]
+			for i in n + 1:
+				var a := PI * i / n
+				ball(root, xf * Vector3(cos(a) * r, sin(a) * r * p.get("hk", 1.0), 0), Vector3(0.42, 0.42, 0.42), cols[i % 2])
+				ball(root, xf * Vector3(cos(a) * r, sin(a) * r * p.get("hk", 1.0), 0.22), Vector3(0.36, 0.36, 0.36), cols[(i + 1) % 2])
+		"curtain":   # 舞台的大幕（收在两边的一束）：宽 w，从 y 往上 h 米，一道道褶子
+			var w: float = p.w
+			var h: float = p.h
+			var c: Color = p.get("c", Color("#9b2d35"))
+			var n := maxi(3, int(w / 0.16))
+			for i in n:
+				var fold := Basis(Vector3.UP, 0.7 if i % 2 else -0.7)
+				b.box_x(Vector3(0.2, h, 0.012), xf * Transform3D(fold, Vector3(-w / 2 + (i + 0.5) * w / n, h / 2, 0)), c if i % 2 else c.darkened(0.12), false)
+		"eyechart":  # 视力表：白板上一行行越来越小的 E
+			put.call(Vector3(0.66, 1.05, 0.03), Vector3(0, 0, 0), DARK)
+			put.call(Vector3(0.6, 0.99, 0.01), Vector3(0, 0, 0.02), WHITE, false, 0.15)
+			for row in 7:
+				var sz := 0.09 * pow(0.78, row)
+				var k := row + 1
+				for i in k:
+					put.call(Vector3(sz, sz, 0.004), Vector3((i - (k - 1) / 2.0) * sz * 1.9, 0.38 - row * 0.12, 0.026), DARK)
+		"scale":     # 身高体重秤：踏板、立柱、能上下滑的头板、一个读数
+			put.call(Vector3(0.42, 0.07, 0.5), Vector3(0, 0.035, 0), WHITE, true)
+			put.call(Vector3(0.36, 0.01, 0.4), Vector3(0, 0.075, 0.02), Color("#7d8a96"))
+			put.call(Vector3(0.06, 2.0, 0.06), Vector3(0, 1.0, -0.22), METAL)
+			put.call(Vector3(0.28, 0.025, 0.06), Vector3(0, 1.72, -0.12), WHITE, true)
+			put.call(Vector3(0.18, 0.12, 0.05), Vector3(0, 1.15, -0.18), DARK)
+			put.call(Vector3(0.14, 0.06, 0.01), Vector3(0, 1.16, -0.153), Color("#bfe6c8"), false, 0.6)
+		"drape":     # 布帘隔间：四根立柱、顶上的轨道，南边的帘子拉开一半。w 宽，deep 深，c 帘子颜色
+			var w: float = p.w
+			var d: float = p.deep
+			var c: Color = p.get("c", Color("#cfe3ea"))
+			for cx in [-w / 2, w / 2]:
+				for cz in [-d / 2, d / 2]:
+					put.call(Vector3(0.04, 1.95, 0.04), Vector3(cx, 0.975, cz), METAL)
+			put.call(Vector3(w, 0.03, 0.03), Vector3(0, 1.95, d / 2), METAL)
+			put.call(Vector3(w, 0.03, 0.03), Vector3(0, 1.95, -d / 2), METAL)
+			put.call(Vector3(0.03, 0.03, d), Vector3(-w / 2, 1.95, 0), METAL)
+			put.call(Vector3(0.03, 0.03, d), Vector3(w / 2, 1.95, 0), METAL)
+			var hang := func(from: Vector3, dir: Vector3, length: float) -> void:
+				var n := maxi(2, int(length / 0.14))
+				for i in n:
+					var yaw := atan2(dir.x, dir.z) + PI / 2 + (0.6 if i % 2 else -0.6)
+					b.box_x(Vector3(0.16, 1.6, 0.01), xf * Transform3D(Basis(Vector3.UP, yaw), from + dir * (i + 0.5) * length / n + Vector3(0, 1.05, 0)), c if i % 2 else c.darkened(0.08), false)
+			hang.call(Vector3(-w / 2, 0, -d / 2), Vector3(0, 0, 1), d)    # 两边
+			hang.call(Vector3(w / 2, 0, -d / 2), Vector3(0, 0, 1), d)
+			hang.call(Vector3(-w / 2, 0, d / 2), Vector3(1, 0, 0), w * 0.45)   # 前面拉开一半
+		"bike":      # 自行车，车头朝 +x
+			for wx in [-0.48, 0.48]:
+				var wheel := MeshInstance3D.new()
+				var tm := TorusMesh.new()
+				tm.inner_radius = 0.29
+				tm.outer_radius = 0.33
+				tm.rings = 18
+				tm.ring_segments = 6
+				wheel.mesh = tm
+				wheel.transform = xf * Transform3D(Basis(Vector3.RIGHT, PI / 2), Vector3(wx, 0.33, 0))
+				wheel.material_override = Toon.solid(DARK, false)
+				root.add_child(wheel)
+			var bc: Color = p.get("c", Color("#3f7fbf"))
+			var bar := func(a: Vector3, e: Vector3, c: Color, t := 0.035) -> void:
+				var mid := (a + e) / 2
+				var d := e - a
+				b.box_x(Vector3(d.length(), t, t), xf * Transform3D(Basis(Vector3.BACK, atan2(d.y, d.x)), mid), c, false)
+			bar.call(Vector3(-0.48, 0.33, 0), Vector3(-0.08, 0.36, 0), bc)
+			bar.call(Vector3(-0.08, 0.36, 0), Vector3(0.36, 0.78, 0), bc)
+			bar.call(Vector3(-0.18, 0.78, 0), Vector3(0.36, 0.78, 0), bc)
+			bar.call(Vector3(-0.08, 0.36, 0), Vector3(-0.2, 0.86, 0), bc)
+			bar.call(Vector3(0.48, 0.33, 0), Vector3(0.38, 0.9, 0), bc)
+			put.call(Vector3(0.05, 0.03, 0.5), Vector3(0.38, 0.92, 0), DARK)
+			put.call(Vector3(0.24, 0.05, 0.12), Vector3(-0.22, 0.9, 0), DARK, true)
+			put.call(Vector3(0.3, 0.03, 0.16), Vector3(-0.5, 0.62, 0), METAL)   # 后座
+		"spots":     # 舞台上方吊着的一排灯：一根横杆，下面挂着 n 个灯筒
+			put.call(Vector3(p.w, 0.08, 0.08), Vector3.ZERO, DARK)
+			for i in p.n:
+				var x: float = -p.w / 2 + (i + 0.5) * p.w / p.n
+				put.call(Vector3(0.02, 0.2, 0.02), Vector3(x, -0.1, 0), DARK)
+				b.box_x(Vector3(0.22, 0.32, 0.22), xf * Transform3D(Basis(Vector3.RIGHT, 0.5), Vector3(x, -0.3, 0.04)), DARK, true)
+				b.box_x(Vector3(0.16, 0.02, 0.16), xf * Transform3D(Basis(Vector3.RIGHT, 0.5), Vector3(x, -0.45, 0.12)), Color("#fff3d6"), false, 0.9)
+		"easel":     # 画架和一张画（苏晚的"全班"）：画朝南。cloth: true 盖着床单
+			for dx in [-0.42, 0.42]:
+				b.box_x(Vector3(0.05, 1.9, 0.05), xf * Transform3D(Basis(Vector3.BACK, 0.1 * signf(dx)), Vector3(dx, 0.95, 0.05)), Color("#8a6444"), false)
+			b.box_x(Vector3(0.05, 1.8, 0.05), xf * Transform3D(Basis(Vector3.RIGHT, -0.35), Vector3(0, 0.9, -0.3)), Color("#8a6444"), false)
+			put.call(Vector3(1.1, 0.05, 0.1), Vector3(0, 0.78, 0.12), Color("#8a6444"))
+			put.call(Vector3(1.3, 0.95, 0.04), Vector3(0, 1.3, 0.12), WHITE)
+			if p.get("cloth", false):
+				put.call(Vector3(1.4, 1.1, 0.03), Vector3(0, 1.28, 0.16), Color("#eef1f4"))
+			else:
+				# 画：一间教室，黑板、一排排桌子、窗户
+				put.call(Vector3(1.2, 0.85, 0.01), Vector3(0, 1.3, 0.145), Color("#e9e1cf"))
+				put.call(Vector3(0.6, 0.18, 0.01), Vector3(0, 1.6, 0.15), Color("#3c6b58"))
+				put.call(Vector3(0.24, 0.5, 0.01), Vector3(0.46, 1.38, 0.15), Color("#bcd6e6"))
+				for row in 3:
+					for i in 5:
+						put.call(Vector3(0.12, 0.05, 0.01), Vector3(-0.38 + i * 0.16, 1.38 - row * 0.12, 0.152), Color("#c8a77c"))
+						put.call(Vector3(0.05, 0.07, 0.01), Vector3(-0.38 + i * 0.16, 1.43 - row * 0.12, 0.154), GOODS[(i + row * 5) % GOODS.size()])
+		"audience":  # 远远坐满座位的观众（晚会的大场面）：只是一个个人影，几百个也画得动。
+			# x z：第一排中间，w：一排多宽，n：一排几个座位，rows：几排，gap：排距，fill：坐满几成
+			var step: float = p.w / p.n
+			for row in p.rows:
+				for i in p.n:
+					if rng.randf() > p.get("fill", 0.75):
+						continue
+					var at_ := Vector3(-p.w / 2 + (i + 0.5) * step, 0, row * p.get("gap", 1.0))
+					var shirt := WHITE if rng.randf() < 0.45 else Color("#2f3a55")
+					put.call(Vector3(0.34, 0.44, 0.2), at_ + Vector3(0, 0.72, 0.02), shirt)
+					put.call(Vector3(0.19, 0.22, 0.2), at_ + Vector3(0, 1.08, 0.0), Color("#e8c8ad"))
+					put.call(Vector3(0.21, 0.12, 0.22), at_ + Vector3(0, 1.17, 0.01), Color("#2b2a30"))
 		"claw":      # 娃娃机
 			put.call(Vector3(0.86, 1.95, 0.6), Vector3(0, 0.975, 0), p.c, true)
 			put.call(Vector3(0.72, 0.85, 0.02), Vector3(0, 1.32, 0.3), Color("#fdf3ee"), false, 0.4)

@@ -151,8 +151,8 @@ func _header(ev: Dictionary, key: String, value: String, n: int) -> void:
 		"人物":
 			for w in words:
 				var who := Cast.person_id(w)
-				if not Cast.PEOPLE.has(who):
-					_err(n, "不认识的人：" + w)
+				if not Cast.PEOPLE.has(who) and not Cast.MODELED.has(w):
+					_err(n, "不认识的人：" + w + ("（配角要在 cast.gd 的 MODELED 里有模型才能写进 人物）" if who.begins_with("extra:") else ""))
 				ev.cast.append(who)
 		"地点":
 			ev.map = Cast.place_id(value)

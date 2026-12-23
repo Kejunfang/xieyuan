@@ -8,10 +8,12 @@ const Toon := preload("res://scripts/toon.gd")
 const Scenery := preload("res://scripts/scenery.gd")
 const WINDOW := preload("res://assets/shaders/window.gdshader")
 const PANE := preload("res://assets/shaders/pane.gdshader")
+const SEA := preload("res://assets/shaders/sea.gdshader")
 
 const LAYER_WALL := 1    # 墙、楼、天花板：人和镜头都会被挡住
 const LAYER_PROP := 4    # 家具、看不见的边界：只挡人，镜头不躲
 const LAYER_SIGHT := 16  # 人能穿过、但挡视线的东西（讲台上的电脑、吊着的横幅）：镜头挑机位时看会不会挡住脸
+const LAYER_FENCE := 32  # 看不见的围栏（楼梯井边上）：只挡玩家角色，镜头可以伸过去
 
 static var _models := {}
 static var _patterns := {}
@@ -24,6 +26,7 @@ static var panes: ShaderMaterial   # 楼上的窗玻璃，同上
 #   lamps: [Vector3]  晚上亮灯的位置
 #   sea: 天台上远处的海（main.gd 决定哪天看得见）
 #   seats: [{rect: Rect2(x,z), yaws: [弧度]}]  能坐的地方，坐下的人可以朝哪几个方向（seat_yaw 用）
+#   switch: 能开关的那盏灯（纸板灯塔的塔顶、听雨家的窗）{mesh, on, off, light}（main.gd 的 > 灯 亮 / 灭 用）
 # left、slot：今天是第几天（倒数）、哪个时段，黑板上的字按这个写；left = 0 不写（测试）
 static func build(map: String, font: Font, left := 0, slot := 0) -> Node3D:
 	var data: Dictionary = Places.PLACES[map]
@@ -41,6 +44,11 @@ static func build(map: String, font: Font, left := 0, slot := 0) -> Node3D:
 	props.collision_layer = LAYER_PROP
 	props.collision_mask = 0
 	root.add_child(props)
+	var fence := StaticBody3D.new()
+	fence.collision_layer = LAYER_FENCE
+	fence.collision_mask = 0
+	root.add_child(fence)
+	var plist: Array = Places.props_of(map, left, slot)
 	var sight := StaticBody3D.new()
 	sight.collision_layer = LAYER_SIGHT
 	sight.collision_mask = 0
@@ -51,7 +59,7 @@ static func build(map: String, font: Font, left := 0, slot := 0) -> Node3D:
 	_ensure_materials()
 	RenderingServer.global_shader_parameter_set("room_size", Vector3.ZERO if outdoor else Vector3(size.x, wall_h, size.y))
 
-	_floor(root, size, data.floor, data.get("floor_tex", "tile"))
+	_floor(root, size, data.floor, data.get("floor_tex", "tile"), data.get("floor_cut", Rect2()))
 	if outdoor:
 		var gy: float = data.get("ground_y", -0.03)
 		var g := MeshInstance3D.new()
@@ -59,6 +67,23 @@ static func build(map: String, font: Font, left := 0, slot := 0) -> Node3D:
 		pm.size = Vector2(400, 400)
 		g.mesh = pm
 		g.position = Vector3(size.x / 2, gy, size.y / 2)
+		if data.has("ocean"):
+			# 海边：陆地只铺到岸线（地图的南边），再往南是会动的海
+			g.position.z = size.y - 200
+			var sea := MeshInstance3D.new()
+			var sm := PlaneMesh.new()
+			sm.size = Vector2(700, 400)
+			sm.subdivide_width = 140
+			sm.subdivide_depth = 80
+			sea.mesh = sm
+			sea.position = Vector3(size.x / 2, -0.06, size.y - 1.0 + 200)
+			var mat := ShaderMaterial.new()
+			mat.shader = SEA
+			mat.set_shader_parameter("shore", size.y)
+			sea.material_override = mat
+			sea.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			root.add_child(sea)
+			root.set_meta("ocean", mat)
 		g.material_override = Toon.solid(data.get("ground", Color("#6f7d6a")), false)
 		root.add_child(g)
 		if data.get("sea", false):
@@ -87,7 +112,7 @@ static func build(map: String, font: Font, left := 0, slot := 0) -> Node3D:
 		var wc: Color = data.wall
 		var t := 0.2
 		for side in ["n", "s", "w", "e"]:
-			_wall(b, walls, side, size, wall_h, t, wc, data.props.filter(func(q): return q.k == "window" and q.wall == side), data.get("dado", Color.TRANSPARENT))
+			_wall(b, walls, side, size, wall_h, t, wc, plist.filter(func(q): return q.k == "window" and q.wall == side), data.get("dado", Color.TRANSPARENT))
 		# 墙裙、踢脚线
 		var trim: Color = wc.darkened(0.3)
 		b.box(Vector3(size.x, 0.12, 0.03), Vector3(size.x / 2, 0.06, 0.015), trim, false, 0.0, false)
@@ -105,7 +130,7 @@ static func build(map: String, font: Font, left := 0, slot := 0) -> Node3D:
 
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(map)
-	for p in data.props:
+	for p in plist:
 		var fp := Places.footprint(p, size)
 		var top := 1.0
 		var solid: bool = p.get("solid", true)
@@ -117,6 +142,9 @@ static func build(map: String, font: Font, left := 0, slot := 0) -> Node3D:
 				var bs: Vector3 = p.box
 				var y: float = p.get("y", 0.0)
 				var xf := Transform3D(Basis(Vector3.UP, r), Vector3(x, y + bs.y / 2, z))
+				if p.get("sky", false):
+					b.add_glass(bs, xf)   # 窗外很远的天：用窗玻璃那一套画天空和远处的楼
+					continue
 				b.box_x(bs, xf, p.c, true, p.get("glow", 0.0))
 				if p.get("stripes", false):
 					# 白条要比底板高出一截，顶面一样高会互相抢着显示、一闪一闪
@@ -130,12 +158,12 @@ static func build(map: String, font: Font, left := 0, slot := 0) -> Node3D:
 				if p.get("id", "") == "blackboard" and left > 0:
 					_chalk(root, font, left, slot, Vector3(x, y, z + bs.z / 2 + 0.005), bs)
 				if p.has("text"):
-					var tl := _sign(font, p.text, 64, Color("#fff8e8"))
+					# 字贴在朝南的一面（贴着南墙的贴在朝北的一面），跟着方块一起转。ts：字号（横幅的大字）
+					var tl := _sign(font, p.text, p.get("ts", 64), p.get("tc", Color("#fff8e8")))
 					tl.billboard = BaseMaterial3D.BILLBOARD_DISABLED
-					tl.position = Vector3(x, y + bs.y * 0.5, z + bs.z / 2 + 0.02)
-					if z > size.y - 0.5:
-						tl.position.z = z - bs.z / 2 - 0.02
-						tl.rotation.y = PI
+					var back := z > size.y - 0.5 and r == 0.0
+					var face := Basis(Vector3.UP, r + (PI if back else 0.0))
+					tl.transform = Transform3D(face, Vector3(x, y + bs.y * 0.5, z) + face * Vector3(0, 0, bs.z / 2 + 0.02))
 					root.add_child(tl)
 			"m":
 				var node := _model(p.m)
@@ -205,6 +233,23 @@ static func build(map: String, font: Font, left := 0, slot := 0) -> Node3D:
 			"hoop":
 				_hoop(b, props, sight, x, z, r)
 				top = 3.2
+			"block":
+				_shape(fence, Vector3(p.w, 2.0, p.d), Vector3(x, 1.0, z))
+				if p.get("sight", false):   # 还挡视线（画架这种细腿的东西）：镜头挑机位时绕开
+					_shape(sight, Vector3(p.w, 2.0, p.d), Vector3(x, 1.0, z))
+			"seats":
+				top = 0.95
+				_seats(b, props, p)
+			"steps":
+				top = p.get("y", 0.0) + p.n * p.rise
+				_steps(b, props, p)
+			"litwin":
+				_lit_window(b, root, p)
+			"lighthouse":
+				top = p.get("y", 0.0) + 2.9 * p.get("s", 1.0)
+				_lighthouse(b, root, p)
+				if p.get("y", 0.0) < 0.5:
+					_shape(props, Vector3(0.9, 2.0, 0.9) * p.get("s", 1.0), Vector3(x, 1.0, z))
 			"lamp_post":
 				# Kenney 的弯头路灯（灯杆在原点，灯头往 -z 伸 0.2 格）。灯头朝场地中间
 				var post: Node3D = load("res://assets/models/kenney/roads/light-curved.glb").instantiate()
@@ -217,7 +262,7 @@ static func build(map: String, font: Font, left := 0, slot := 0) -> Node3D:
 				b.box(Vector3(0.3, 0.05, 0.42), Vector3(x, 4.36, z + inward * 1.22), Color("#fff2c8"), false, 0.9, false)
 				_shape(props, Vector3(0.3, 3, 0.3), Vector3(x, 1.5, z))
 				lamps.append(Vector3(x, 4.0, z + inward * 1.22))
-		seats.append_array(_seats_of(p, fp))
+		seats.append_array(seats_in_row(p) if p.k == "seats" else _seats_of(p, fp))
 		if p.get("lamp", false) and p.k != "lamp_post":
 			lamps.append(Vector3(x, top + 0.2, z))
 		if p.has("id") or p.has("to"):
@@ -444,7 +489,9 @@ static func _decor(b: Batch, root: Node3D, font: Font, p: Dictionary) -> void:
 				put.call(Vector3(p.w / n - 0.03, p.h, 0.015), Vector3(x, 0, 0), p.c, true)
 				put.call(Vector3(0.015, 0.1, 0.02), Vector3(x + p.w / n * 0.35, 0, 0.012), Color("#8794a5"))
 		_:
-			Scenery.decor(b, root, p, RandomNumberGenerator.new())
+			var r := RandomNumberGenerator.new()
+			r.seed = hash(Vector2(p.x, p.z))   # 每次搭出来都一样（观众坐哪几个座位）
+			Scenery.decor(b, root, p, r)
 
 
 static func _shelf(b: Batch, body: StaticBody3D, p: Dictionary, rng: RandomNumberGenerator) -> void:
@@ -504,7 +551,7 @@ static func _bench(b: Batch, body: StaticBody3D, x: float, z: float, w: float, r
 
 
 static func _door(b: Batch, root: Node3D, font: Font, p: Dictionary, size: Vector2) -> void:
-	# 门板贴在墙上（不挖洞），门框 + 门上小窗 + 门牌
+	# 门板贴在墙上（不挖洞），门框 + 门上小窗 + 门牌。y：门槛多高（舞台侧台上的门）
 	var at: float = p.get("at", 0.0)
 	var pos: Vector3
 	var yaw := 0.0
@@ -522,6 +569,7 @@ static func _door(b: Batch, root: Node3D, font: Font, p: Dictionary, size: Vecto
 			yaw = -PI / 2
 		"box":
 			pos = Vector3(p.x, 0, p.z)
+	pos.y = p.get("y", 0.0)
 	var basis := Basis(Vector3.UP, yaw)
 	var frame := Color("#aeb6bd")
 	var put := func(sz: Vector3, at_: Vector3, c: Color, bevel := true) -> void:
@@ -559,7 +607,11 @@ static func _window(b: Batch, p: Dictionary, size: Vector2) -> void:
 			pos = Vector3(size.x, y, at)
 			yaw = -PI / 2
 	var basis := Basis(Vector3.UP, yaw)
-	b.add_glass(Vector3(w, h, 0.02), Transform3D(basis, pos + basis * Vector3(0, h / 2, -0.14)))
+	if p.get("clear", false):
+		# 落地玻璃：看得见外面真的街（商场），玻璃只淡淡地带一点蓝
+		b.add_clear(Vector3(w, h, 0.02), Transform3D(basis, pos + basis * Vector3(0, h / 2, -0.1)))
+	else:
+		b.add_glass(Vector3(w, h, 0.02), Transform3D(basis, pos + basis * Vector3(0, h / 2, -0.14)))
 	# 推拉窗：外框嵌在墙洞里，两扇错开一点
 	var frame := Color("#f4f6f8")
 	var put := func(sz: Vector3, at_: Vector3, c: Color, bevel := false) -> void:
@@ -687,20 +739,187 @@ static func _hoop(b: Batch, body: StaticBody3D, sight: StaticBody3D, x: float, z
 
 
 # ---------------------------------------------------------------- 地板花纹
-static func _floor(root: Node3D, size: Vector2, color: Color, kind: String) -> void:
+# cut：地板上挖掉的一块（楼梯井），不写就是整块
+# 礼堂的一排座椅：人朝北坐（r 转了就跟着转）。w 一排多长，n 几个座位，c 椅面颜色。整排一个碰撞盒，每个座位能坐
+static func _seats(b: Batch, body: StaticBody3D, p: Dictionary) -> void:
+	var n: int = p.n
+	var w: float = p.w
+	var yaw: float = deg_to_rad(p.get("r", 0.0))
+	var basis := Basis(Vector3.UP, yaw)
+	var o := Vector3(p.x, 0, p.z)
+	var c: Color = p.get("c", Color("#b0413e"))
+	var frame := Color("#5d626b")
+	var put := func(sz: Vector3, at: Vector3, col: Color, tilt := 0.0) -> void:
+		b.box_x(sz, Transform3D(basis * Basis(Vector3.RIGHT, tilt), o + basis * at), col, true)
+	var step := w / n
+	for i in n:
+		var x := -w / 2 + (i + 0.5) * step
+		put.call(Vector3(step - 0.08, 0.09, 0.42), Vector3(x, 0.44, -0.02), c)                 # 椅面
+		put.call(Vector3(step - 0.08, 0.52, 0.07), Vector3(x, 0.74, 0.2), c, -0.18)            # 靠背，往后仰一点
+		put.call(Vector3(step - 0.04, 0.6, 0.03), Vector3(x, 0.7, 0.25), frame, -0.18)         # 靠背后面的壳
+		put.call(Vector3(0.05, 0.42, 0.36), Vector3(x - step / 2, 0.21, 0.02), frame)          # 两个座位中间的腿
+		put.call(Vector3(0.06, 0.05, 0.4), Vector3(x - step / 2, 0.62, 0.0), frame)            # 扶手
+	put.call(Vector3(0.05, 0.42, 0.36), Vector3(w / 2, 0.21, 0.02), frame)
+	put.call(Vector3(0.06, 0.05, 0.4), Vector3(w / 2, 0.62, 0.0), frame)
+	_shape(body, Vector3(w, 0.95, 0.56) if posmod(int(p.get("r", 0)), 180) == 0 else Vector3(0.56, 0.95, w), o + basis * Vector3(0, 0.475, 0.04))
+
+
+# 座椅那一排上每个座位
+static func seats_in_row(p: Dictionary) -> Array:
+	var out := []
+	var basis := Basis(Vector3.UP, deg_to_rad(p.get("r", 0.0)))
+	var step: float = p.w / p.n
+	for i in p.n:
+		var c := Vector3(p.x, 0, p.z) + basis * Vector3(-p.w / 2 + (i + 0.5) * step, 0, 0)
+		out.append({"rect": Rect2(c.x - 0.2, c.z - 0.2, 0.4, 0.4), "yaws": [deg_to_rad(p.get("r", 0.0)) + PI]})
+	return out
+
+
+# 一段台阶：从 (x, y, z) 开始往 r 的方向（0 = 往南）一级一级往上，n 级，每级高 rise、深 run，宽 w。
+# fill：每级都实心到底（舞台的台阶、楼梯井里往下的那段）；不写就是悬空的梯段板。rail：l / r / lr 哪边有扶手
+static func _steps(b: Batch, body: StaticBody3D, p: Dictionary) -> void:
+	var basis := Basis(Vector3.UP, deg_to_rad(p.get("r", 0.0)))
+	var o := Vector3(p.x, p.get("y", 0.0), p.z)
+	var n: int = p.n
+	var rise: float = p.rise
+	var run: float = p.run
+	var w: float = p.w
+	var c: Color = p.get("c", Color("#d9d4ca"))
+	var edge := c.darkened(0.18)
+	var fill: bool = p.get("fill", false)
+	for i in n:
+		var top := (i + 1) * rise
+		var h := top if fill else rise + 0.22
+		b.box_x(Vector3(w, h, run), Transform3D(basis, o + basis * Vector3(0, top - h / 2, (i + 0.5) * run)), c, false)
+		b.box_x(Vector3(w, 0.02, 0.05), Transform3D(basis, o + basis * Vector3(0, top + 0.005, i * run + 0.04)), edge, false)   # 防滑条
+	var rail: String = p.get("rail", "")
+	var slope := atan2(rise, run)
+	var length := sqrt(pow(n * rise, 2) + pow(n * run, 2))
+	for side in [["l", -1.0], ["r", 1.0]]:
+		if side[0] not in rail:
+			continue
+		var sx: float = side[1] * (w / 2 - 0.05)
+		var mid := Vector3(sx, n * rise / 2 + 0.92, n * run / 2)
+		b.box_x(Vector3(0.06, 0.05, length), Transform3D(basis * Basis(Vector3.RIGHT, -slope), o + basis * mid), Color("#8a6444"), true)
+		for k in range(0, n + 1, 2):
+			var at := Vector3(sx, k * rise + 0.46, k * run + (0.0 if k < n else -0.1))
+			b.box_x(Vector3(0.025, 0.92, 0.025), Transform3D(basis, o + basis * at), Color("#c3c9cf"), false)
+	if fill and p.get("solid", true) and o.y > -0.5:
+		var fp := Places.footprint(p, Vector2.ZERO)
+		_shape(body, Vector3(fp.size.x, o.y + n * rise, fp.size.y), Vector3(fp.get_center().x, (o.y + n * rise) / 2, fp.get_center().y))
+
+
+# 远处楼上一扇能开关灯的窗（听雨家）：w h 窗的大小，curtain 窗帘颜色（拉着一半）。朝南（r 转）。剧本 > 灯 亮
+static func _lit_window(b: Batch, root: Node3D, p: Dictionary) -> void:
+	var basis := Basis(Vector3.UP, deg_to_rad(p.get("r", 0.0)))
+	var o := Vector3(p.x, p.y, p.z)
+	var w: float = p.w
+	var h: float = p.h
 	var mi := MeshInstance3D.new()
-	var pm := PlaneMesh.new()
-	pm.size = size
-	mi.mesh = pm
-	mi.position = Vector3(size.x / 2, 0, size.y / 2)
-	var tile: float = {"wood": 2.0, "tile": 1.2, "marble": 2.0, "grass": 4.0, "concrete": 2.0, "paving": 1.0, "terrazzo": 1.6}.get(kind, 1.0)
-	var m: ShaderMaterial = Toon.solid(color, false).duplicate()
-	m.set_shader_parameter("tex", _pattern(kind))
-	m.set_shader_parameter("use_tex", true)
-	m.set_shader_parameter("uv_scale", size / tile)
-	mi.material_override = m
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var bm := BoxMesh.new()
+	bm.size = Vector3(w, h, 0.04)
+	mi.mesh = bm
+	mi.transform = Transform3D(basis, o)
+	var off := Toon.solid(Color("#3d4a5c"), false)
+	mi.material_override = off
 	root.add_child(mi)
+	var cc: Color = p.get("curtain", Color("#6f9f6a"))
+	for i in 5:
+		var fold := Basis(Vector3.UP, 0.6 if i % 2 else -0.6)
+		b.box_x(Vector3(0.12, h - 0.08, 0.01), Transform3D(basis * fold, o + basis * Vector3(-w / 2 + 0.08 + i * 0.1, 0, 0.05)), cc if i % 2 else cc.darkened(0.1), false)
+	for dy in [-h / 2, h / 2]:
+		b.box_x(Vector3(w + 0.1, 0.06, 0.1), Transform3D(basis, o + basis * Vector3(0, dy, 0.03)), Color("#f0ece4"), false)
+	# 灯亮了才看得见的人影：窗帘没遮住的右半边，贴着玻璃两个深色的半身人影（远处的窗不用真的打光）
+	var figures := Node3D.new()
+	figures.visible = false
+	root.add_child(figures)
+	var shade := Toon.solid(Color("#5a4a44"), false)
+	for f in [[0.18, 1.0], [0.5, 0.9]]:   # [离窗中间多远, 个子]
+		var k: float = f[1]
+		for part in [[Vector3(0.3, 0.55, 0.01), -h / 2 + 0.275 * k], [Vector3(0.17, 0.2, 0.01), -h / 2 + (0.55 + 0.12) * k]]:
+			var body := MeshInstance3D.new()
+			var bb := BoxMesh.new()
+			bb.size = part[0] * Vector3(k, k, 1)
+			body.mesh = bb
+			body.material_override = shade
+			body.transform = Transform3D(basis, o + basis * Vector3(f[0], part[1], 0.03))
+			figures.add_child(body)
+	root.set_meta("switch", {"mesh": mi, "off": off, "on": Toon.solid(Color("#ffe2a8"), false, 1.0), "light": figures})
+
+
+# 纸板灯塔（高三二班晚会的道具）：红白条纹，上面一圈平台、灯室、尖顶，塔尖有点歪。
+# stage：half = 做了一半（只有下面两截，旁边堆着纸板和胶带），不写就是做好了的。灯默认不亮（> 灯 亮）
+static func _lighthouse(b: Batch, root: Node3D, p: Dictionary) -> void:
+	var s: float = p.get("s", 1.0)
+	var o := Vector3(p.x, p.get("y", 0.0), p.z)
+	var red := Color("#d2473f") if not p.get("faded", false) else Color("#dd918b")   # faded：海边那座老灯塔，红的褪成了粉
+	var white := Color("#f3eee4")
+	var bands := 5 if p.get("stage", "") != "half" else 2
+	var cyl := func(at: Vector3, r0: float, r1: float, h: float, c: Color, glow := 0.0) -> MeshInstance3D:
+		var mi := MeshInstance3D.new()
+		var cm := CylinderMesh.new()
+		cm.bottom_radius = r0 * s
+		cm.top_radius = r1 * s
+		cm.height = h * s
+		cm.radial_segments = 10
+		mi.mesh = cm
+		mi.position = o + at * s
+		mi.material_override = Toon.solid(c, true, glow)
+		root.add_child(mi)
+		return mi
+	for i in bands:
+		var r0 := 0.46 - i * 0.035
+		cyl.call(Vector3(0, 0.2 + i * 0.4, 0), r0, r0 - 0.035, 0.4, red if i % 2 == 0 else white)
+	if bands < 5:
+		# 还没装上去的几截：压扁的纸板、一卷胶带、两罐颜料
+		var put := func(sz: Vector3, at: Vector3, yaw: float, tilt: float, c: Color) -> void:
+			b.box_x(sz * s, Transform3D(Basis(Vector3.UP, yaw) * Basis(Vector3.BACK, tilt), o + at * s), c, false)
+		put.call(Vector3(1.1, 0.02, 0.7), Vector3(0.9, 0.01, 0.3), 0.3, 0.0, Color("#cdb08a"))
+		put.call(Vector3(0.9, 0.02, 0.6), Vector3(0.85, 0.03, 0.25), 0.7, 0.0, Color("#d8bd95"))
+		put.call(Vector3(0.02, 0.8, 0.6), Vector3(-0.62, 0.4, 0.2), 0.2, 0.25, Color("#cdb08a"))
+		cyl.call(Vector3(-0.3, 0.12, 0.6), 0.1, 0.1, 0.24, Color("#c94a3f"))
+		cyl.call(Vector3(-0.08, 0.12, 0.66), 0.1, 0.1, 0.24, Color("#f2efe8"))
+		cyl.call(Vector3(0.55, 0.03, -0.5), 0.07, 0.07, 0.05, Color("#e8d9a8"))
+		return
+	cyl.call(Vector3(0, 2.04, 0), 0.38, 0.38, 0.06, Color("#3a3f4a"))              # 平台
+	for k in 8:
+		var a := TAU * k / 8
+		b.box_x(Vector3(0.02, 0.2, 0.02) * s, Transform3D(Basis(), o + Vector3(sin(a) * 0.35, 2.17, cos(a) * 0.35) * s), Color("#3a3f4a"), false)
+	var lamp: MeshInstance3D = cyl.call(Vector3(0, 2.25, 0), 0.2, 0.2, 0.36, Color("#fff3c4"))
+	var roof: MeshInstance3D = cyl.call(Vector3(0, 2.58, 0), 0.27, 0.02, 0.32, red)
+	roof.rotation.z = 0.14   # 歪的
+	var light := OmniLight3D.new()
+	light.light_color = Color("#fff2cc")
+	light.light_energy = 1.6
+	light.omni_range = 7.0
+	light.position = o + Vector3(0, 2.3, 0) * s
+	light.visible = false
+	root.add_child(light)
+	root.set_meta("switch", {"mesh": lamp, "off": lamp.material_override, "on": Toon.solid(Color("#fffbe8"), false, 1.0), "light": light})
+
+
+static func _floor(root: Node3D, size: Vector2, color: Color, kind: String, cut := Rect2()) -> void:
+	var rects: Array[Rect2] = [Rect2(Vector2.ZERO, size)]
+	if cut.has_area():
+		var c := cut.intersection(rects[0])
+		rects = [Rect2(0, 0, size.x, c.position.y), Rect2(0, c.end.y, size.x, size.y - c.end.y),
+			Rect2(0, c.position.y, c.position.x, c.size.y), Rect2(c.end.x, c.position.y, size.x - c.end.x, c.size.y)]
+	var tile: float = {"wood": 2.0, "tile": 1.2, "marble": 2.0, "grass": 4.0, "concrete": 2.0, "paving": 1.0, "terrazzo": 1.6, "carpet": 3.0, "sand": 3.0}.get(kind, 1.0)
+	for r in rects:
+		if r.size.x < 0.01 or r.size.y < 0.01:
+			continue
+		var mi := MeshInstance3D.new()
+		var pm := PlaneMesh.new()
+		pm.size = r.size
+		mi.mesh = pm
+		mi.position = Vector3(r.get_center().x, 0, r.get_center().y)
+		var m: ShaderMaterial = Toon.solid(color, false).duplicate()
+		m.set_shader_parameter("tex", _pattern(kind))
+		m.set_shader_parameter("use_tex", true)
+		m.set_shader_parameter("uv_scale", r.size / tile)
+		mi.material_override = m
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(mi)
 
 
 static func _pattern(kind: String) -> Texture2D:
@@ -736,6 +955,10 @@ static func _pattern(kind: String) -> Texture2D:
 					v = 0.78 if (y % 32 < 2 or (x + (row % 2) * 32) % 64 < 2) else 0.96
 				"grass":
 					v = 0.92 + rng.randf_range(-0.06, 0.06)
+				"carpet":
+					v = 0.9 + rng.randf_range(-0.03, 0.03) - (0.05 if (x / 8 + y / 8) % 2 == 0 else 0.0)
+				"sand":
+					v = 0.93 + rng.randf_range(-0.05, 0.05) + 0.03 * sin(x * 0.2 + y * 0.05)
 			img.set_pixel(x, y, Color(v, v, v))
 	img.generate_mipmaps()
 	var tex := ImageTexture.create_from_image(img)
@@ -857,6 +1080,14 @@ class Batch:
 			pane_st.set_normal(xf.basis.z)
 			pane_st.add_vertex(xf * Vector3((uv.x - 0.5) * size.x, (uv.y - 0.5) * size.y, 0))
 
+	var clear_st: SurfaceTool
+
+	func add_clear(size: Vector3, xf: Transform3D) -> void:
+		if clear_st == null:
+			clear_st = SurfaceTool.new()
+			clear_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		_add(clear_st, size, xf, Color.WHITE)
+
 	func add_glass(size: Vector3, xf: Transform3D) -> void:
 		if glass_st == null:
 			glass_st = SurfaceTool.new()
@@ -962,6 +1193,16 @@ class Batch:
 			gm.material_override = glass_mat
 			gm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			root.add_child(gm)
+		if clear_st:
+			var cm := MeshInstance3D.new()
+			cm.mesh = clear_st.commit()
+			var clear := StandardMaterial3D.new()
+			clear.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			clear.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			clear.albedo_color = Color(0.82, 0.92, 0.97, 0.12)
+			cm.material_override = clear
+			cm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			root.add_child(cm)
 		if pane_st:
 			var pm := MeshInstance3D.new()
 			pm.mesh = pane_st.commit()

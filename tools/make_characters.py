@@ -51,6 +51,9 @@ CAST = {
                       outfit="blazer", idle="relaxed", skin="#f1d2bd"),
     "student_f": dict(sex="f", h=1.60, build=1.0, hair="shoulder", hair_c="#2c211c", eye="#4a3a2c", accent="#7a3040",
                       outfit="blazer", idle="front", skin="#f6dccb"),
+    # 有模型的配角（剧本 人物：奶奶）。模型只在 import_vroid.py 里做，不用这里的旧脚本模型
+    "grandma": dict(sex="f", h=1.52, build=1.0, hair="shoulder", hair_c="#dcd8d0", eye="#4a3a2c", accent="#8a6f7c",
+                    outfit="cardigan", idle="front", skin="#f2dccb"),
 }
 
 # 表情图集：4 列 × 3 行。顺序和 game/scripts/person.gd 里的 FACES 一致。

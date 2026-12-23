@@ -7,7 +7,7 @@ const Toon := preload("res://scripts/toon.gd")
 const ITEMS := {
 	"关东煮": "both", "奶茶": "one", "汽水": "one", "水": "one", "饭团": "both", "麻辣烫": "both", "手机": "both", "信": "both",
 	"本子": "both", "书": "both", "摄影集": "both", "练习册": "both", "清单": "both", "卷子": "both", "零食": "both", "糖盒": "both", "颜料": "both",
-	"篮球": "both", "蛋糕": "both", "黄伞": "one", "黑伞": "one", "袋子": "one", "板擦": "one", "橡皮": "one",
+	"篮球": "both", "蛋糕": "both", "黄伞": "one", "黑伞": "one", "袋子": "one", "板擦": "one", "橡皮": "one", "保温桶": "one",
 }
 # 本子和书：捧着的时候是翻开的，拎着是合上的。[封面颜色, 宽, 高, 厚]
 const BOOKS := {"本子": [Color("#8a6a4a"), 0.14, 0.2, 0.014], "书": [Color("#5c6f94"), 0.14, 0.2, 0.022],
@@ -128,6 +128,12 @@ static func build(id: String) -> Node3D:
 			_box(root, Vector3(0.17, 0.2, 0.1), Vector3(0, -0.22, 0), Color("#f3f5f2"))
 			for s in [-1, 1]:
 				_box(root, Vector3(0.012, 0.12, 0.004), Vector3(s * 0.03, -0.06, 0), Color("#f3f5f2"))
+		"保温桶":   # 拎着提手：下面一个枣红的桶，米色的盖
+			_tube(root, Vector3(0, -0.2, 0), 0.075, 0.075, 0.19, Color("#b9554f"))
+			_tube(root, Vector3(0, -0.095, 0), 0.07, 0.066, 0.03, Color("#ece4d4"))
+			for s in [-1, 1]:
+				_box(root, Vector3(0.008, 0.07, 0.008), Vector3(s * 0.05, -0.045, 0), Color("#8a8f9c"))
+			_box(root, Vector3(0.108, 0.008, 0.008), Vector3(0, -0.008, 0), Color("#8a8f9c"))
 		"板擦":
 			_box(root, Vector3(0.05, 0.14, 0.02), Vector3(0, 0.02, 0.01), Color("#c79a66"))
 			_box(root, Vector3(0.05, 0.14, 0.022), Vector3(0, 0.02, 0.03), Color("#55606e"))

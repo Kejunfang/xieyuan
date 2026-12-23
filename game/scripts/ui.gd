@@ -487,8 +487,8 @@ func draw_map(c: Control, info: Dictionary, big: bool) -> void:
 	var s := minf((W - pad * 2) / sz.x, (H - pad * 2) / sz.y)
 	var o := Vector2((W - sz.x * s) / 2, (H - sz.y * s) / 2)
 	c.draw_rect(Rect2(o, sz * s), DESK)
-	for p in data.props:
-		if p.k in ["window", "building", "decor"] or (p.k == "box" and p.get("solid", true) == false and p.box.y < 0.1):
+	for p in Places.props_of(info.map, info.get("left", 0)):
+		if p.k in ["window", "building", "decor", "block"] or (p.k == "box" and p.get("solid", true) == false and p.box.y < 0.1):
 			continue
 		# 现成模型只画挡路的（和 place_builder 里有碰撞的一样）：桌上的电脑、墙上的音箱、路边的红绿灯都不画
 		if p.k == "m" and not (p.get("solid", true) and p.get("y", 0.0) < 0.5 and p.get("y", 0.0) > -1):

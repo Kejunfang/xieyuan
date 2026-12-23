@@ -1,8 +1,8 @@
-# 九个地点的布局，按真实尺寸（米）。第三人称镜头在人身后，所以室内是四面墙 + 天花板。
+# 十个地点（大地图上能去的）和几处只在剧情里去的场景的布局，按真实尺寸（米）。第三人称镜头在人身后，所以室内是四面墙 + 天花板。
 # 坐标：x 向东（右），z 向南；北墙在 z=0，南墙在 z=size.y，西墙 x=0，东墙 x=size.x。
 #
 # props 里每一项是一个东西，k 是种类：
-#   box      方块            box: Vector3(宽, 高, 深)  c: 颜色  y: 离地高度  r: 绕竖轴转几度
+#   box      方块            box: Vector3(宽, 高, 深)  c: 颜色  y: 离地高度  r: 绕竖轴转几度  sky: true 画成远处的天（透明窗外的背景）
 #   m        现成模型        m: assets/models/kaykit/ 下的路径，或 kenney/名字（assets/models/kenney/，默认放大 2 倍）
 #                            城市包是 kenney/commercial/、roads/、industrial/ 下的（默认放大 9 倍，正面朝南）
 #                            s: 缩放  r: 转角  wall: true 挡镜头（楼）  shadow: false 不投影（远处的楼）
@@ -11,7 +11,7 @@
 #   table    长桌            w d h  c
 #   bench    长凳            w  r  face: 只能坐一面时人朝哪（度数，0 朝南）
 #   door     墙上的门        wall: n/s/e/w  at: 沿墙的位置  to: 通往哪张地图
-#   window   墙上的窗        wall  at  w  h  y  curtain: 窗帘颜色（不写就没有）
+#   window   墙上的窗        wall  at  w  h  y  curtain: 窗帘颜色（不写就没有）  clear: true 透明玻璃（看得见外面搭的东西）
 #   gate     室外出口（地上一块发光的地方 + 牌子）  w d  to
 #   shop     商店门面（贴北墙）  w  c  text  kind: tea / books / claw
 #   building 楼              w d h  c  y: 底部高度（天台用负数）  ground: 底层是 window 窗（默认）/ shops 卷帘门
@@ -21,14 +21,23 @@
 #   lamp_post 路灯
 #   bed / cabinet / sofa / planter(花坛)  w d；cabinet 还有 h。chair / pot(大盆栽) / tank(水箱) / cat
 #   decor    只是好看的小东西（吊扇、挂钟、纸、盆栽……）  d: 哪一种（见 place_builder.gd 的 _decor 和 scenery.gd 的 decor）  x y z  r
+#   seats    礼堂的一排座椅（人朝北坐）  w: 一排多长  n: 几个座位  c: 椅面颜色  r
+#   steps    台阶 / 楼梯     从 x y z 开始往 r 的方向（0 = 往南）一级级往上  n: 几级  rise: 每级高  run: 每级深  w: 宽
+#                            fill: true 实心到底（舞台台阶）  rail: l / r / lr 扶手
+#   lighthouse 纸板灯塔      y  s  stage: half（做了一半）  faded: true 红的褪成粉（海边那座）。剧本 > 灯 亮 让塔顶的灯亮起来
+#   litwin   楼上一扇能亮灯的窗（听雨家）  x y z  w h  curtain: 窗帘颜色。剧本 > 灯 亮
+#   block    看不见的围栏，只挡玩家角色（楼梯井边上）  w d  sight: true 也挡镜头的视线（画架这种细腿的东西）
 # 通用：id（能查看的物件，剧本 物件：xxx 用）label（按钮上的名字）solid（false = 能穿过）
-#       text（贴在上面的字）lamp（晚上这里亮灯）seat（能坐，坐下的人朝哪几个方向，度数）
+#       text（贴在上面的字，ts 字号，tc 颜色）lamp（晚上这里亮灯）seat（能坐，坐下的人朝哪几个方向，度数）
+#       days: [从倒数第几天, 到倒数第几天]  只在这几天出现（比如校庆布置 [16, 12]）  slots: [时段…] 只在这几个时段（0 早上 1 下午 2 晚上）
 # 能坐的东西（课桌椅、长凳、沙发、椅子、床、写了 seat 的）上坐下时，人会自动对正座位（place_builder.gd 的 seat_yaw）。
 # spots：某人在这张图里站哪。seated：spots 里哪几个人是坐着的（坐在 spots 那个位置的座位上）。from：从某张图过来时站哪（没写用 spawn）。
 # marks：过场走位用的位置名（剧本 > 站 / > 走 / > 看 用）。Vector3 的 y 是脚离地多高（讲台上、看台上）。
+# floor_cut：地板上挖掉的一块 Rect2（楼梯井）。
 # wide_south：全景只从南边拍（北边是店面，镜头会卡在遮阳棚里）。
 # dado：墙下半截刷漆的颜色（不写就没有）。
-# extras：背景里的路人同学 {m: student_m/student_f, x, z, r, sit}，只在上学日白天出现。
+# ocean：南边是海（地图南边就是岸线）。
+# extras：背景里的路人同学 {m: student_m/student_f, x, z, r, sit, y（站在台上）}，只在上学日白天出现。
 #         剧本写 > 路人 来 的时候，晚上、周末也会照这个样子请过来。
 # crowds：人多的大场面用的路人 {名字: [和 extras 一样]}。剧本写 > 路人 来 名字，就换成这一群（播完换回平时的）。
 extends RefCounted
@@ -83,6 +92,23 @@ static func _flat(list: Array) -> Array:
 	return out
 
 
+# 这一天、这个时段地图上有哪些东西：写了 days 的只在那几天出现，写了 slots 的只在那几个时段。
+# left = 0（测试、量模型）只要没写 days 的
+static func props_of(map: String, left: int, slot := -1) -> Array:
+	return PLACES[map].props.filter(func(p):
+		if p.has("days") and not (left > 0 and left <= p.days[0] and left >= p.days[1]):
+			return false
+		return not p.has("slots") or slot in p.slots)
+
+
+# 礼堂的座椅：从 z0 开始往南 rows 排，每排间隔 gap
+static func seat_rows(x: float, w: float, n: int, z0: float, rows: int, gap := 1.0) -> Array:
+	var out := []
+	for k in rows:
+		out.append({"k": "seats", "x": x, "z": z0 + k * gap, "w": w, "n": n})
+	return out
+
+
 # 一个东西在地面上占的范围（小地图、互动判定用）
 static func footprint(p: Dictionary, size: Vector2) -> Rect2:
 	var x: float = p.get("x", 0.0)
@@ -119,8 +145,20 @@ static func footprint(p: Dictionary, size: Vector2) -> Rect2:
 				"s": return Rect2(at - 0.6, size.y - 0.5, 1.2, 0.5)
 				"w": return Rect2(0.0, at - 0.6, 0.5, 1.2)
 				_: return Rect2(size.x - 0.5, at - 0.6, 0.5, 1.2)
-		"gate":
+		"gate", "block":
 			return Rect2(x - p.w / 2, z - p.d / 2, p.w, p.d)
+		"seats":
+			if posmod(int(p.get("r", 0)), 180) == 90:
+				return Rect2(x - 0.3, z - p.w / 2, 0.6, p.w)
+			return Rect2(x - p.w / 2, z - 0.24, p.w, 0.6)
+		"steps":
+			var basis := Basis(Vector3.UP, deg_to_rad(p.get("r", 0.0)))
+			var a := Vector3(x, 0, z) + basis * Vector3(-p.w / 2, 0, 0)
+			var e := Vector3(x, 0, z) + basis * Vector3(p.w / 2, 0, p.n * p.run)
+			return Rect2(Vector2(a.x, a.z), Vector2.ZERO).expand(Vector2(e.x, e.z))
+		"lighthouse":
+			var r: float = 0.46 * p.get("s", 1.0)
+			return Rect2(x - r, z - r, r * 2, r * 2)
 		"shop":
 			return Rect2(x - p.w / 2, 0.0, p.w, 1.2)
 		"building":
@@ -214,6 +252,13 @@ static var PLACES := {
 			{"k": "m", "m": "kenney/trashcan", "x": 9.6, "z": 6.3, "s": 1.4},
 			{"k": "m", "m": "kenney/cardboardBoxOpen", "x": 0.55, "z": 8.2, "s": 1.6},
 			{"k": "m", "m": "kenney/cardboardBoxClosed", "x": 0.5, "z": 7.55, "s": 1.4, "r": 15},
+			# 校庆前几天：天花板上拉着彩旗，黑板两边拴着气球；教室后面是二班晚会用的纸板灯塔（第 15 天做到一半，第 14、13 天做好了）
+			{"k": "decor", "d": "flags", "x": 5.0, "y": 2.88, "z": 2.6, "w": 9.8, "sag": 0.3, "days": [16, 12]},
+			{"k": "decor", "d": "flags", "x": 5.0, "y": 2.88, "z": 5.8, "w": 9.8, "sag": 0.3, "days": [16, 12]},
+			{"k": "decor", "d": "balloons", "x": 2.5, "y": 2.35, "z": 0.3, "tie": -0.45, "n": 4, "days": [16, 12]},
+			{"k": "decor", "d": "balloons", "x": 7.5, "y": 2.35, "z": 0.3, "tie": -0.45, "n": 4, "days": [16, 12]},
+			{"k": "lighthouse", "x": 5.6, "z": 8.05, "s": 0.9, "stage": "half", "days": [15, 15]},
+			{"k": "lighthouse", "x": 5.6, "z": 8.05, "s": 0.9, "days": [14, 13]},
 		]),
 		"extras": [
 			{"m": "student_m", "x": 3.3, "z": 3.45, "r": 180, "sit": true},
@@ -227,7 +272,7 @@ static var PLACES := {
 		"wall": Color("#f3f1ea"), "ceiling": Color("#f7f7f4"), "dado": Color("#bcd3cb"),
 		"spawn": Vector2(15, 2.3),
 		"from": {"classroom": Vector2(4, 1.1), "library": Vector2(11, 1.1), "cafeteria": Vector2(18, 1.1),
-			"rooftop": Vector2(26, 1.1), "playground": Vector2(28.8, 2.3)},
+			"rooftop": Vector2(26, 1.1), "playground": Vector2(28.8, 2.3), "hall": Vector2(23.25, 3.5)},
 		"spots": {"suwan": Vector2(7.6, 2.8)},
 		"marks": {
 			"走廊西": Vector3(1.4, 0, 2.0), "画架": Vector3(3.0, 0, 3.8), "画架前": Vector3(3.1, 0, 2.9), "画架旁": Vector3(2.0, 0, 3.6),
@@ -241,6 +286,7 @@ static var PLACES := {
 			{"k": "door", "wall": "n", "at": 18.0, "to": "cafeteria", "label": "食堂"},
 			{"k": "door", "wall": "n", "at": 26.0, "to": "rooftop", "label": "楼梯·天台"},
 			{"k": "door", "wall": "e", "at": 2.3, "to": "playground", "label": "操场"},
+			{"k": "door", "wall": "s", "at": 23.25, "to": "hall", "label": "礼堂"},
 			{"k": "box", "box": Vector3(1.8, 1.1, 0.05), "x": 7.6, "z": 0.04, "y": 1.0, "c": Color("#8fb0a4"), "id": "notice", "label": "公告栏", "solid": false},
 			{"k": "decor", "d": "board", "x": 7.6, "y": 1.55, "z": 0.06, "w": 2.1, "h": 1.1},
 			{"k": "window", "wall": "s", "at": 3.0, "w": 2.4, "h": 1.4, "y": 1.0},
@@ -258,7 +304,17 @@ static var PLACES := {
 			{"k": "decor", "d": "inner", "x": 1.7, "y": 1.9, "z": 0, "w": 2.6, "h": 0.9},
 			{"k": "decor", "d": "inner", "x": 14.5, "y": 2.35, "z": 0, "w": 3.8, "h": 0.6},
 			{"k": "decor", "d": "inner", "x": 22.6, "y": 1.9, "z": 0, "w": 3.6, "h": 0.9},
-			{"k": "decor", "d": "paper", "x": 9.6, "y": 1.65, "z": 0.01, "w": 0.5, "h": 0.7, "c": Color("#eaf1f6"), "text": "毕业晚会"},
+			{"k": "decor", "d": "paper", "x": 9.6, "y": 1.65, "z": 0.01, "w": 0.5, "h": 0.7, "c": Color("#eaf1f6"), "text": "校庆晚会"},
+			# 校庆前几天：窗上拉一条横幅，走廊顶上一串彩旗；晚会以后彩旗没拆完
+			{"k": "box", "box": Vector3(6.0, 0.5, 0.04), "x": 14.25, "z": 4.56, "y": 2.44, "c": Color("#c8302c"), "solid": false, "text": "热烈庆祝建校六十周年", "ts": 80, "days": [16, 12]},
+			{"k": "decor", "d": "flags", "x": 3, "y": 2.95, "z": 2.3, "r": 90, "w": 4.5, "sag": 0.3, "days": [16, 12]},
+			{"k": "decor", "d": "flags", "x": 8, "y": 2.95, "z": 2.3, "r": 90, "w": 4.5, "sag": 0.3, "days": [16, 12]},
+			{"k": "decor", "d": "flags", "x": 13, "y": 2.95, "z": 2.3, "r": 90, "w": 4.5, "sag": 0.3, "days": [16, 12]},
+			{"k": "decor", "d": "flags", "x": 18, "y": 2.95, "z": 2.3, "r": 90, "w": 4.5, "sag": 0.3, "days": [16, 12]},
+			{"k": "decor", "d": "flags", "x": 23, "y": 2.95, "z": 2.3, "r": 90, "w": 4.5, "sag": 0.3, "days": [16, 12]},
+			{"k": "decor", "d": "flags", "x": 28, "y": 2.95, "z": 2.3, "r": 90, "w": 4.5, "sag": 0.3, "days": [16, 12]},
+			{"k": "decor", "d": "flags", "x": 8, "y": 2.95, "z": 2.3, "r": 90, "w": 4.5, "sag": 0.45, "days": [11, 2]},
+			{"k": "decor", "d": "flags", "x": 23, "y": 2.95, "z": 2.3, "r": 90, "w": 4.5, "sag": 0.45, "days": [11, 2]},
 			{"k": "decor", "d": "paper", "x": 19.8, "y": 1.65, "z": 0.01, "w": 0.5, "h": 0.7, "c": Color("#fbf1e4"), "text": "三模考场"},
 			{"k": "pot", "x": 21.5, "z": 0.45, "s": 0.8},
 			# 两个垃圾桶、墙上的消防栓箱、窗边一盆绿植
@@ -291,6 +347,8 @@ static var PLACES := {
 			{"k": "box", "box": Vector3(8.4, 0.3, 0.9), "x": 6.0, "z": 0.45, "y": 2.95, "c": Color("#e0934f"), "solid": false},
 			{"k": "decor", "d": "strip", "x": 6.0, "y": 2.93, "z": 0.6, "w": 8.0},
 			{"k": "box", "box": Vector3(6.0, 1.0, 0.05), "x": 6.0, "z": 0.03, "y": 1.85, "c": Color("#3f4a48"), "solid": false, "text": "今日菜单"},
+			{"k": "box", "box": Vector3(1.3, 0.6, 0.03), "x": 11.2, "z": 0.03, "y": 1.75, "c": Color("#d9534f"), "solid": false, "text": "校庆特供\n红烧排骨", "ts": 40, "days": [16, 12]},
+			{"k": "box", "box": Vector3(3.6, 0.5, 0.04), "x": 0.03, "z": 9.5, "y": 2.5, "r": 90, "c": Color("#c8302c"), "solid": false, "text": "热烈庆祝建校六十周年", "ts": 64, "days": [16, 12]},
 			{"k": "box", "box": Vector3(1.0, 1.85, 0.8), "x": 13.2, "z": 0.45, "c": Color("#e6ebee"), "id": "drink", "label": "饮料机"},
 			{"k": "decor", "d": "vending", "x": 13.2, "z": 0.86, "c": Color("#5f93b5")},
 			{"k": "table", "x": 4.0, "z": 4.0, "w": 3.2, "d": 0.9, "c": Color("#f3efe6")}, {"k": "bench", "x": 4.0, "z": 3.3, "w": 3.0, "c": Color("#e3a765")}, {"k": "bench", "x": 4.0, "z": 4.7, "w": 3.0, "c": Color("#e3a765")},
@@ -356,6 +414,12 @@ static var PLACES := {
 			{"k": "decor", "d": "screen", "x": 13.9, "y": 1.0, "z": 10.6, "r": 150},
 			{"k": "pot", "x": 15.4, "z": 11.2, "s": 1.2}, {"k": "pot", "x": 0.6, "z": 11.2, "s": 1.2}, {"k": "pot", "x": 15.5, "z": 6.8, "s": 0.9},
 			{"k": "box", "box": Vector3(1.0, 0.26, 0.04), "x": 2.4, "z": 0.44, "y": 2.42, "c": Color("#4f7f8f"), "solid": false, "text": "文学"},
+			# 校庆前几天：西墙上的校史展板
+			{"k": "box", "box": Vector3(2.8, 1.5, 0.03), "x": 0.02, "z": 7.0, "y": 0.75, "r": 90, "c": Color("#f3ead8"), "solid": false, "days": [16, 12]},
+			{"k": "box", "box": Vector3(2.8, 0.3, 0.04), "x": 0.03, "z": 7.0, "y": 1.95, "r": 90, "c": Color("#8a3b2f"), "solid": false, "text": "六十年 校史展", "ts": 44, "days": [16, 12]},
+			{"k": "decor", "d": "frame", "x": 0.04, "y": 1.35, "z": 6.3, "r": 90, "w": 0.8, "h": 0.55, "c": Color("#b9a88f"), "days": [16, 12]},
+			{"k": "decor", "d": "frame", "x": 0.04, "y": 1.35, "z": 7.6, "r": 90, "w": 0.8, "h": 0.55, "c": Color("#a8a196"), "days": [16, 12]},
+			{"k": "decor", "d": "frame", "x": 0.04, "y": 0.75, "z": 7.0, "r": 90, "w": 1.6, "h": 0.5, "c": Color("#c4b59a"), "days": [16, 12]},
 			{"k": "box", "box": Vector3(1.0, 0.26, 0.04), "x": 6.2, "z": 0.44, "y": 2.42, "c": Color("#4f7f8f"), "solid": false, "text": "历史"},
 			{"k": "box", "box": Vector3(1.0, 0.26, 0.04), "x": 10.0, "z": 0.44, "y": 2.42, "c": Color("#4f7f8f"), "solid": false, "text": "科学"},
 			{"k": "box", "box": Vector3(1.0, 0.26, 0.04), "x": 13.8, "z": 0.44, "y": 2.42, "c": Color("#4f7f8f"), "solid": false, "text": "艺术"},
@@ -405,6 +469,9 @@ static var PLACES := {
 		"props": [
 			{"k": "building", "x": 20, "z": -4.0, "w": 44, "d": 8, "h": 13, "c": Color("#f1e9da")},
 			{"k": "gate", "x": 20, "z": 0.6, "w": 3.0, "d": 1.2, "to": "corridor", "label": "教学楼"},
+			# 校庆前几天：教学楼门口一道气球拱门，楼前拉着彩旗
+			{"k": "decor", "d": "arch", "x": 20, "z": 3.6, "w": 5.6, "hk": 0.8, "days": [16, 12]},
+			{"k": "decor", "d": "flags", "x": 20, "y": 4.6, "z": 0.25, "w": 40, "sag": 0.5, "days": [16, 12]},
 			{"k": "box", "box": Vector3(36, 0.03, 5.0), "x": 20, "z": 21.5, "c": Color("#c96a52"), "solid": false},
 			{"k": "box", "box": Vector3(36, 0.035, 0.08), "x": 20, "z": 20.3, "c": Color("#f4f1ea"), "solid": false},
 			{"k": "box", "box": Vector3(36, 0.035, 0.08), "x": 20, "z": 21.5, "c": Color("#f4f1ea"), "solid": false},
@@ -657,8 +724,23 @@ static var PLACES := {
 			{"k": "decor", "d": "frame", "x": 24.0, "y": 2.0, "z": 8.0, "r": -90, "w": 1.8, "h": 2.6, "c": Color("#c98f9b")},
 			{"k": "decor", "d": "strip", "x": 12, "y": 4.97, "z": 4.0, "w": 20.0, "h": 0.2}, {"k": "decor", "d": "strip", "x": 12, "y": 4.97, "z": 11.0, "w": 20.0, "h": 0.2},
 			{"k": "door", "wall": "s", "at": 12.0, "to": "road", "label": "出口"},
-			{"k": "window", "wall": "s", "at": 5.0, "w": 5.0, "h": 2.6, "y": 0.4},
-			{"k": "window", "wall": "s", "at": 19.0, "w": 5.0, "h": 2.6, "y": 0.4},
+			# 门两边是落地玻璃，看得见外面的步行街
+			{"k": "window", "wall": "s", "at": 5.0, "w": 7.2, "h": 3.6, "y": 0.05, "clear": true},
+			{"k": "window", "wall": "s", "at": 19.0, "w": 7.2, "h": 3.6, "y": 0.05, "clear": true},
+			# ---- 窗外的步行街（墙外面，走不过去）：地砖、门口的雨篷、路灯、树、长椅，对面一排店，再远是天 ----
+			{"k": "box", "box": Vector3(90, 0.02, 20), "x": 12, "z": 24.2, "c": Color("#d9d3c8"), "solid": false},
+			{"k": "box", "box": Vector3(90, 0.025, 0.4), "x": 12, "z": 17.6, "c": Color("#c4bdb0"), "solid": false},
+			{"k": "box", "box": Vector3(90, 0.025, 0.4), "x": 12, "z": 27.6, "c": Color("#c4bdb0"), "solid": false},
+			{"k": "box", "box": Vector3(5.0, 0.14, 2.2), "x": 12, "z": 15.1, "y": 3.5, "c": Color("#f3f1ec"), "solid": false},
+			{"k": "lamp_post", "x": 4.5, "z": 18.6, "lamp": true}, {"k": "lamp_post", "x": 19.5, "z": 18.6, "lamp": true},
+			{"k": "tree", "x": 0.5, "z": 20.6, "s": 0.9}, {"k": "tree", "x": 8.5, "z": 20.6, "s": 0.85}, {"k": "tree", "x": 15.5, "z": 20.6, "s": 0.9}, {"k": "tree", "x": 23.5, "z": 20.6, "s": 0.85},
+			{"k": "bench", "x": 12.0, "z": 20.4, "w": 2.2, "c": Color("#c9a77c"), "solid": false},
+			{"k": "planter", "x": 4.5, "z": 22.4, "w": 3.0, "d": 0.8}, {"k": "planter", "x": 19.5, "z": 22.4, "w": 3.0, "d": 0.8},
+			{"k": "m", "m": "kenney/commercial/building-a", "x": -9.0, "z": 37.0, "r": 180, "solid": false},
+			{"k": "m", "m": "kenney/commercial/building-d", "x": 3.0, "z": 36.0, "r": 180, "solid": false},
+			{"k": "m", "m": "kenney/commercial/building-l", "x": 16.0, "z": 37.6, "r": 180, "solid": false},
+			{"k": "m", "m": "kenney/commercial/building-g", "x": 30.0, "z": 36.4, "r": 180, "solid": false},
+			{"k": "box", "box": Vector3(300, 120, 0.2), "x": 12, "z": 75, "y": -20, "sky": true, "solid": false},
 			# 门口两边靠窗的休息区，天花板吊着毕业季的横幅
 			{"k": "m", "m": "kenney/loungeSofa", "x": 5.6, "z": 13.25, "r": 180},
 			{"k": "m", "m": "kenney/tableCoffee", "x": 5.6, "z": 12.0, "s": 1.6},
@@ -676,6 +758,410 @@ static var PLACES := {
 			{"m": "student_f", "x": 6.4, "z": 6.0, "r": 200},
 			{"m": "student_m", "x": 17.0, "z": 11.0, "r": 30},
 			{"m": "student_f", "x": 9.4, "z": 8.1, "r": 0, "sit": true},
+		],
+	},
+	"hall": {
+		# 礼堂：北边是舞台（高 1.1 米，两边侧台被台口挡住），南边两块座椅，中间一条过道，大门在南墙通走廊。
+		# 校庆前几天（第 16～12 天）布置起来，第 12 天晚上晚会；毕业典礼（第 1 天）换一套布置
+		"size": Vector2(24, 28), "wall_h": 8.0, "floor": Color("#c9a882"), "floor_tex": "wood",
+		"wall": Color("#efe9de"), "ceiling": Color("#f4f2ed"), "dado": Color("#b89a78"),
+		"spawn": Vector2(12, 26.4), "from": {"corridor": Vector2(12, 26.4)}, "face": 180, "wide_south": true,
+		"lights": [Vector2(6, 11), Vector2(12, 11), Vector2(18, 11), Vector2(6, 17), Vector2(12, 17), Vector2(18, 17), Vector2(6, 23), Vector2(12, 23), Vector2(18, 23)],
+		"marks": {
+			# 台下：舞台前面那块空地、两边台阶脚下、第一排靠过道的座位（坐）
+			"台前": Vector3(12.0, 0, 8.9), "台前左": Vector3(6.2, 0, 9.0), "台前右": Vector3(17.8, 0, 9.0), "台前中左": Vector3(9.6, 0, 9.4), "台前中右": Vector3(14.4, 0, 9.4),
+			"台阶左下": Vector3(4.0, 0, 9.4), "台阶右下": Vector3(20.0, 0, 9.4), "侧边左": Vector3(1.2, 0, 10.0), "侧边右": Vector3(22.8, 0, 10.0),
+			"候场左": Vector3(2.6, 0, 9.2), "候场右": Vector3(5.2, 0, 10.1), "候场后": Vector3(3.4, 0, 10.2),
+			"前排中左": Vector3(10.72, 0, 11.0), "前排中左2": Vector3(10.16, 0, 11.0), "前排中左3": Vector3(9.59, 0, 11.0),
+			"前排中右": Vector3(13.28, 0, 11.0), "前排中右2": Vector3(13.84, 0, 11.0), "前排中右3": Vector3(14.41, 0, 11.0),
+			"过道前": Vector3(12.0, 0, 10.4), "过道中": Vector3(12.0, 0, 17.5), "过道后": Vector3(12.0, 0, 25.2), "大门": Vector3(12.0, 0, 27.4),
+			# 台上（脚离地 1.1 米）：合唱三排，灯塔在最左边；侧台在台口后面，侧台门通后台楼梯
+			"台上中": Vector3(12.0, 1.1, 5.6), "台上左": Vector3(9.0, 1.1, 5.6), "台上右": Vector3(15.0, 1.1, 5.6),
+			"台上中排": Vector3(11.4, 1.1, 4.4), "台上后排": Vector3(12.6, 1.1, 3.2), "台上后排左": Vector3(9.6, 1.1, 3.2), "台上后排右": Vector3(15.6, 1.1, 3.2),
+			"台口左": Vector3(5.6, 1.1, 6.0), "台口右": Vector3(18.4, 1.1, 6.0), "灯塔": Vector3(4.2, 1.1, 4.2), "灯塔旁": Vector3(5.3, 1.1, 4.8), "灯塔后": Vector3(4.0, 1.1, 3.0), "灯塔东": Vector3(6.3, 1.1, 4.4), "侧台旁": Vector3(2.2, 1.1, 5.6),
+			"侧台": Vector3(1.8, 1.1, 4.2), "后台门": Vector3(0.6, 1.1, 3.0), "讲台": Vector3(17.0, 1.1, 5.0), "讲台后": Vector3(17.0, 1.1, 4.3),
+			# 毕业典礼那天，苏晚的画架在台前右边
+			"画架": Vector3(16.2, 0, 8.4), "画架前": Vector3(16.2, 0, 9.7), "画架旁": Vector3(14.9, 0, 9.0), "画架边": Vector3(17.5, 0, 9.0), "画架前东": Vector3(17.6, 0, 10.2), "过道前右": Vector3(15.6, 0, 10.0), "侧过道右": Vector3(23.0, 0, 18.0),
+		},
+		"props": _flat([
+			# 舞台：整面北墙前一个台子，前沿一道深色的边
+			{"k": "box", "box": Vector3(24, 1.1, 7.0), "x": 12, "z": 3.5, "c": Color("#a87d55")},
+			{"k": "box", "box": Vector3(19, 0.16, 0.06), "x": 12, "z": 7.03, "y": 0.95, "c": Color("#3a3f4a"), "solid": false},
+			# 台口：两边的墙垛，上面一道横梁
+			{"k": "box", "box": Vector3(2.5, 6.9, 0.6), "x": 1.25, "z": 6.9, "y": 1.1, "c": Color("#e6dfd2")},
+			{"k": "box", "box": Vector3(2.5, 6.9, 0.6), "x": 22.75, "z": 6.9, "y": 1.1, "c": Color("#e6dfd2")},
+			{"k": "box", "box": Vector3(19, 1.6, 0.6), "x": 12, "z": 6.9, "y": 6.4, "c": Color("#e6dfd2"), "solid": false},
+			# 大幕收在两边，上面一道檐幕；舞台最里面是一道深红的底幕
+			{"k": "decor", "d": "curtain", "x": 3.3, "y": 1.1, "z": 6.4, "w": 1.6, "h": 5.3, "c": Color("#9b2d35")},
+			{"k": "decor", "d": "curtain", "x": 20.7, "y": 1.1, "z": 6.4, "w": 1.6, "h": 5.3, "c": Color("#9b2d35")},
+			{"k": "box", "box": Vector3(19, 0.9, 0.12), "x": 12, "z": 6.45, "y": 5.5, "c": Color("#8e2830"), "solid": false},
+			{"k": "decor", "d": "curtain", "x": 12, "y": 1.1, "z": 0.3, "w": 19, "h": 6.6, "c": Color("#7d2a32")},
+			{"k": "decor", "d": "spots", "x": 12, "y": 7.7, "z": 5.6, "w": 17, "n": 8},
+			{"k": "decor", "d": "spots", "x": 12, "y": 7.7, "z": 2.4, "w": 17, "n": 6},
+			# 侧台通后台楼梯的门
+			{"k": "door", "wall": "w", "at": 3.0, "y": 1.1, "label": "后台楼梯", "c": Color("#b8bec4")},
+			# 上台的台阶（两边各一段）
+			{"k": "steps", "x": 4.0, "z": 8.65, "r": 180, "w": 1.5, "n": 6, "rise": 0.1833, "run": 0.275, "fill": true, "c": Color("#a87d55"), "rail": "l"},
+			{"k": "steps", "x": 20.0, "z": 8.65, "r": 180, "w": 1.5, "n": 6, "rise": 0.1833, "run": 0.275, "fill": true, "c": Color("#a87d55"), "rail": "r"},
+			# 台下两边的大音箱
+			{"k": "box", "box": Vector3(0.8, 1.5, 0.6), "x": 1.0, "z": 7.7, "c": Color("#34383f")},
+			{"k": "box", "box": Vector3(0.8, 1.5, 0.6), "x": 23.0, "z": 7.7, "c": Color("#34383f")},
+			# 座椅：两块，每块 16 个一排，14 排；中间过道铺一条红地毯
+			seat_rows(6.5, 9.0, 16, 11.0, 14),
+			seat_rows(17.5, 9.0, 16, 11.0, 14),
+			{"k": "box", "box": Vector3(1.6, 0.012, 17.0), "x": 12, "z": 18.6, "c": Color("#9b3b3b"), "solid": false},
+			# 南墙：大门通走廊，两边各一扇侧门，门上亮着安全出口
+			{"k": "door", "wall": "s", "at": 12.0, "to": "corridor", "label": "走廊"},
+			{"k": "door", "wall": "s", "at": 3.5, "label": "侧门"},
+			{"k": "door", "wall": "s", "at": 20.5, "label": "侧门"},
+			{"k": "box", "box": Vector3(0.7, 0.24, 0.05), "x": 12.0, "z": 27.95, "y": 2.55, "c": Color("#2f9a5c"), "solid": false, "glow": 0.6, "text": "安全出口", "ts": 40},
+			# 两边墙上高高的窗，挂着深红窗帘；窗中间挂着学校的老照片
+			{"k": "window", "wall": "w", "at": 12.5, "w": 2.6, "h": 3.0, "y": 2.4, "curtain": Color("#8e2830")},
+			{"k": "window", "wall": "w", "at": 18.0, "w": 2.6, "h": 3.0, "y": 2.4, "curtain": Color("#8e2830")},
+			{"k": "window", "wall": "w", "at": 23.5, "w": 2.6, "h": 3.0, "y": 2.4, "curtain": Color("#8e2830")},
+			{"k": "window", "wall": "e", "at": 12.5, "w": 2.6, "h": 3.0, "y": 2.4, "curtain": Color("#8e2830")},
+			{"k": "window", "wall": "e", "at": 18.0, "w": 2.6, "h": 3.0, "y": 2.4, "curtain": Color("#8e2830")},
+			{"k": "window", "wall": "e", "at": 23.5, "w": 2.6, "h": 3.0, "y": 2.4, "curtain": Color("#8e2830")},
+			{"k": "decor", "d": "frame", "x": 0.0, "y": 2.2, "z": 15.25, "r": 90, "w": 1.2, "h": 0.9, "c": Color("#b7a58a")},
+			{"k": "decor", "d": "frame", "x": 0.0, "y": 2.2, "z": 20.75, "r": 90, "w": 1.2, "h": 0.9, "c": Color("#9fb0a6")},
+			{"k": "decor", "d": "frame", "x": 24.0, "y": 2.2, "z": 15.25, "r": -90, "w": 1.2, "h": 0.9, "c": Color("#a9b4c4")},
+			{"k": "decor", "d": "frame", "x": 24.0, "y": 2.2, "z": 20.75, "r": -90, "w": 1.2, "h": 0.9, "c": Color("#c4ab9c")},
+
+			# ---- 校庆（第 16～12 天）：舞台背景板、台口横幅、气球、满场的彩旗 ----
+			{"k": "box", "box": Vector3(15, 4.4, 0.1), "x": 12, "z": 0.75, "y": 1.7, "c": Color("#1f4a8a"), "solid": false, "text": "建校六十周年\n校庆文艺晚会", "ts": 200, "tc": Color("#ffe9a8"), "days": [16, 12]},
+			{"k": "box", "box": Vector3(16, 0.95, 0.05), "x": 12, "z": 7.23, "y": 6.5, "c": Color("#c8302c"), "solid": false, "text": "热烈庆祝建校六十周年", "ts": 140, "days": [16, 12]},
+			{"k": "decor", "d": "balloons", "x": 2.9, "y": 2.0, "z": 7.7, "tie": -2.0, "n": 6, "days": [16, 12]},
+			{"k": "decor", "d": "balloons", "x": 21.1, "y": 2.0, "z": 7.7, "tie": -2.0, "n": 6, "days": [16, 12]},
+			{"k": "decor", "d": "flags", "x": 12, "y": 6.8, "z": 12.5, "w": 23.6, "sag": 0.8, "days": [16, 12]},
+			{"k": "decor", "d": "flags", "x": 12, "y": 6.8, "z": 18.5, "w": 23.6, "sag": 0.8, "days": [16, 12]},
+			{"k": "decor", "d": "flags", "x": 12, "y": 6.8, "z": 24.5, "w": 23.6, "sag": 0.8, "days": [16, 12]},
+			# 晚会那天：二班的纸板灯塔立在台上最左边；晚上坐满了人
+			{"k": "lighthouse", "x": 4.2, "z": 4.2, "y": 1.1, "s": 1.15, "days": [12, 12]},
+			{"k": "decor", "d": "audience", "x": 6.5, "z": 13.0, "w": 9.0, "n": 16, "rows": 12, "fill": 0.8, "days": [12, 12], "slots": [2]},
+			{"k": "decor", "d": "audience", "x": 17.5, "z": 13.0, "w": 9.0, "n": 16, "rows": 12, "fill": 0.8, "days": [12, 12], "slots": [2]},
+			# 第 11 天以后：横幅撤了，只剩两串没拆的彩旗
+			{"k": "decor", "d": "flags", "x": 12, "y": 6.8, "z": 12.5, "w": 23.6, "sag": 1.1, "days": [11, 2]},
+
+			# ---- 毕业典礼（第 1 天）：红色背景板、主席台、讲台，台前一排绿植；苏晚的画架在台前右边 ----
+			{"k": "box", "box": Vector3(15, 3.6, 0.1), "x": 12, "z": 0.75, "y": 2.0, "c": Color("#b3302c"), "solid": false, "text": "高三年级毕业典礼", "ts": 200, "tc": Color("#ffe9a8"), "days": [1, 1]},
+			{"k": "box", "box": Vector3(16, 0.95, 0.05), "x": 12, "z": 7.23, "y": 6.5, "c": Color("#c8302c"), "solid": false, "text": "祝贺高三全体同学顺利毕业", "ts": 120, "days": [1, 1]},
+			{"k": "box", "box": Vector3(7.0, 0.75, 0.75), "x": 10.0, "z": 2.6, "y": 1.1, "c": Color("#b3302c"), "solid": false, "days": [1, 1]},
+			{"k": "box", "box": Vector3(1.1, 1.15, 0.6), "x": 17.0, "z": 5.0, "y": 1.1, "c": Color("#8a5a3a"), "solid": false, "days": [1, 1]},
+			{"k": "box", "box": Vector3(0.02, 0.4, 0.02), "x": 17.0, "z": 4.85, "y": 2.25, "c": Color("#3a3f4a"), "solid": false, "days": [1, 1]},
+			{"k": "decor", "d": "bush", "x": 6.5, "y": 1.1, "z": 6.6, "size": Vector3(1.2, 0.5, 0.5), "days": [1, 1]},
+			{"k": "decor", "d": "bush", "x": 9.5, "y": 1.1, "z": 6.6, "size": Vector3(1.2, 0.5, 0.5), "days": [1, 1]},
+			{"k": "decor", "d": "bush", "x": 14.5, "y": 1.1, "z": 6.6, "size": Vector3(1.2, 0.5, 0.5), "days": [1, 1]},
+			{"k": "decor", "d": "bush", "x": 17.5, "y": 1.1, "z": 6.6, "size": Vector3(1.2, 0.5, 0.5), "days": [1, 1]},
+			{"k": "decor", "d": "easel", "x": 16.2, "z": 8.4, "days": [1, 1]},
+			{"k": "block", "x": 16.2, "z": 8.3, "w": 1.0, "d": 0.7, "sight": true, "days": [1, 1]},
+		]),
+		"extras": [
+			{"m": "student_m", "x": 7.6, "z": 9.6, "r": 20},
+			{"m": "student_f", "x": 8.4, "z": 9.9, "r": -40},
+			{"m": "student_f", "x": 15.08, "z": 15.0, "r": 180, "sit": true},
+		],
+		"crowds": {
+			# 晚会：前两排坐着的同学（再往后是 audience 画的人影），中间过道前面留给剧本用
+			# 二班上台合唱：台上三排（剧本里小满、苏晚、听雨、大壮站在空出来的位置），台下第一排还坐着几个人
+			"合唱": [
+				{"m": "student_f", "x": 7.9, "y": 1.1, "z": 5.6, "r": 0},
+				{"m": "student_m", "x": 10.0, "y": 1.1, "z": 5.6, "r": 0},
+				{"m": "student_f", "x": 11.0, "y": 1.1, "z": 5.6, "r": 0},
+				{"m": "student_m", "x": 13.0, "y": 1.1, "z": 5.6, "r": 0},
+				{"m": "student_m", "x": 14.0, "y": 1.1, "z": 5.6, "r": 0},
+				{"m": "student_f", "x": 15.0, "y": 1.1, "z": 5.6, "r": 0},
+				{"m": "student_f", "x": 16.1, "y": 1.1, "z": 5.6, "r": 0},
+				{"m": "student_m", "x": 8.4, "y": 1.1, "z": 4.4, "r": 0},
+				{"m": "student_f", "x": 9.5, "y": 1.1, "z": 4.4, "r": 0},
+				{"m": "student_m", "x": 10.5, "y": 1.1, "z": 4.4, "r": 0},
+				{"m": "student_m", "x": 12.4, "y": 1.1, "z": 4.4, "r": 0},
+				{"m": "student_f", "x": 13.4, "y": 1.1, "z": 4.4, "r": 0},
+				{"m": "student_f", "x": 14.4, "y": 1.1, "z": 4.4, "r": 0},
+				{"m": "student_m", "x": 15.5, "y": 1.1, "z": 4.4, "r": 0},
+				{"m": "student_f", "x": 9.0, "y": 1.1, "z": 3.2, "r": 0},
+				{"m": "student_m", "x": 10.1, "y": 1.1, "z": 3.2, "r": 0},
+				{"m": "student_m", "x": 11.2, "y": 1.1, "z": 3.2, "r": 0},
+				{"m": "student_f", "x": 12.3, "y": 1.1, "z": 3.2, "r": 0},
+				{"m": "student_f", "x": 13.4, "y": 1.1, "z": 3.2, "r": 0},
+				{"m": "student_m", "x": 14.5, "y": 1.1, "z": 3.2, "r": 0},
+				{"m": "student_f", "x": 8.47, "z": 11.0, "r": 180, "sit": true},
+				{"m": "student_m", "x": 7.91, "z": 11.0, "r": 180, "sit": true},
+				{"m": "student_m", "x": 15.53, "z": 11.0, "r": 180, "sit": true},
+				{"m": "student_f", "x": 16.09, "z": 11.0, "r": 180, "sit": true},
+			],
+			"晚会": [
+				{"m": "student_f", "x": 8.47, "z": 11.0, "r": 180, "sit": true},
+				{"m": "student_m", "x": 7.91, "z": 11.0, "r": 180, "sit": true},
+				{"m": "student_f", "x": 5.66, "z": 11.0, "r": 180, "sit": true},
+				{"m": "student_m", "x": 15.53, "z": 11.0, "r": 180, "sit": true},
+				{"m": "student_f", "x": 16.09, "z": 11.0, "r": 180, "sit": true},
+				{"m": "student_m", "x": 18.34, "z": 11.0, "r": 180, "sit": true},
+				{"m": "student_f", "x": 10.16, "z": 12.0, "r": 180, "sit": true},
+				{"m": "student_m", "x": 13.84, "z": 12.0, "r": 180, "sit": true},
+			],
+		},
+	},
+	"stairwell": {
+		# 礼堂后台的楼梯间（只在第 12 天晚上去）：门口是一块平台（y = 0），往东一段楼梯上到半层平台（1.6 米），再折回来上楼；
+		# 往西一段楼梯下到半层平台（-1.6 米），从那里往东再往下一段。两段之间一堵矮墙，站在下面半层平台的拐角，平台上的人看不见你
+		"size": Vector2(4.6, 7.6), "wall_h": 5.0, "floor": Color("#d6d2ca"), "floor_tex": "terrazzo",
+		"wall": Color("#eeebe4"), "ceiling": Color("#f4f3ef"), "dado": Color("#b9cbc4"),
+		"floor_cut": Rect2(0, 2.4, 4.6, 5.2),
+		"spawn": Vector2(1.3, 1.0), "from": {"hall": Vector2(1.3, 1.0)}, "face": 180,
+		"lights": [Vector2(2.3, 1.2)],
+		"marks": {
+			"门口": Vector3(1.3, 0, 0.7), "平台西": Vector3(1.2, 0, 1.7), "平台中": Vector3(2.3, 0, 1.4), "平台中西": Vector3(1.85, 0, 1.5), "平台东": Vector3(3.5, 0, 1.3), "楼梯口": Vector3(3.5, 0, 2.15),
+			# 往上：东边一段 → 半层平台 → 西边一段
+			"上楼梯": Vector3(3.5, 0.96, 4.05), "楼梯顶": Vector3(3.5, 1.6, 5.55), "上平台": Vector3(3.5, 1.6, 6.5), "上平台西": Vector3(1.1, 1.6, 6.5), "上平台西北": Vector3(1.1, 1.6, 5.55),
+			"上楼梯2": Vector3(1.1, 2.4, 4.05), "楼上": Vector3(1.1, 3.2, 2.55),
+			# 往下：西边一段 → 半层平台（拐角）→ 东边再往下
+			"下楼梯": Vector3(1.1, -0.8, 4.05), "下楼梯底": Vector3(1.1, -1.6, 5.55), "拐角": Vector3(1.9, -1.6, 6.1), "拐角后": Vector3(3.3, -1.6, 6.3),
+			"楼下顶": Vector3(3.5, -1.6, 5.55), "楼下近": Vector3(3.5, -1.92, 4.65), "楼下": Vector3(3.5, -2.56, 3.45),
+		},
+		"props": [
+			{"k": "door", "wall": "n", "at": 1.3, "to": "hall", "label": "礼堂后台"},
+			{"k": "box", "box": Vector3(0.7, 0.24, 0.05), "x": 1.3, "z": 0.05, "y": 2.55, "c": Color("#2f9a5c"), "solid": false, "glow": 0.6, "text": "安全出口", "ts": 40},
+			{"k": "box", "box": Vector3(0.5, 0.4, 0.03), "x": 3.6, "z": 0.03, "y": 1.5, "c": Color("#2f3a55"), "solid": false, "text": "3F", "ts": 70},
+			# 往上的两段和半层平台、楼上的楼板
+			{"k": "steps", "x": 3.5, "z": 2.4, "w": 2.0, "n": 10, "rise": 0.16, "run": 0.3, "rail": "l"},
+			{"k": "box", "box": Vector3(4.6, 0.22, 2.2), "x": 2.3, "z": 6.5, "y": 1.38, "c": Color("#d6d2ca"), "solid": false},
+			{"k": "steps", "x": 1.1, "y": 1.6, "z": 5.4, "r": 180, "w": 2.0, "n": 10, "rise": 0.16, "run": 0.3, "rail": "l"},
+			{"k": "box", "box": Vector3(4.6, 0.25, 2.4), "x": 2.3, "z": 1.2, "y": 2.95, "c": Color("#d6d2ca"), "solid": false},
+			# 往下的两段和半层平台
+			{"k": "steps", "x": 1.1, "y": -1.6, "z": 5.4, "r": 180, "w": 2.0, "n": 10, "rise": 0.16, "run": 0.3, "fill": true, "rail": "l"},
+			{"k": "box", "box": Vector3(4.6, 0.2, 2.2), "x": 2.3, "z": 6.5, "y": -1.8, "c": Color("#d6d2ca"), "solid": false},
+			{"k": "steps", "x": 3.5, "y": -3.2, "z": 2.4, "w": 2.0, "n": 10, "rise": 0.16, "run": 0.3, "fill": true, "rail": "l"},
+			# 两段之间的矮墙，楼梯井四面的墙（地面以下那一截）
+			{"k": "box", "box": Vector3(0.2, 4.2, 3.0), "x": 2.3, "z": 3.9, "y": -3.2, "c": Color("#e4e0d8"), "solid": false},
+			{"k": "box", "box": Vector3(0.2, 3.4, 5.4), "x": -0.1, "z": 5.0, "y": -3.4, "c": Color("#e4e0d8"), "solid": false},
+			{"k": "box", "box": Vector3(0.2, 3.4, 5.4), "x": 4.7, "z": 5.0, "y": -3.4, "c": Color("#e4e0d8"), "solid": false},
+			{"k": "box", "box": Vector3(5.0, 3.4, 0.2), "x": 2.3, "z": 7.7, "y": -3.4, "c": Color("#e4e0d8"), "solid": false},
+			{"k": "box", "box": Vector3(4.6, 3.4, 0.2), "x": 2.3, "z": 2.3, "y": -3.4, "c": Color("#e4e0d8"), "solid": false},
+			# 下面半层平台墙上的一盏壁灯；南墙高处一扇窗
+			{"k": "box", "box": Vector3(0.3, 0.12, 0.12), "x": 4.52, "z": 6.6, "y": -0.3, "c": Color("#fff3d6"), "solid": false, "glow": 0.9, "lamp": true},
+			{"k": "window", "wall": "s", "at": 2.3, "w": 1.6, "h": 1.2, "y": 2.4},
+			# 楼梯井边上看不见的围栏：自己走的时候不会掉下去
+			{"k": "block", "x": 2.3, "z": 5.05, "w": 4.6, "d": 5.2},
+		],
+	},
+	"clinic": {
+		# 区里的体检中心（第 21 天高考体检）：一条长长的候检大厅。北墙是几间诊室的门和采血窗口，西墙上挂着视力表（地上贴着五米线），
+		# 东头是身高体重秤，南墙边一排候检椅，中间两个布帘隔间。东墙的门出去回学校
+		"size": Vector2(20, 8), "wall_h": 3.0, "floor": Color("#e3e8e9"), "floor_tex": "tile",
+		"wall": Color("#f6f7f5"), "ceiling": Color("#f8f9f8"), "dado": Color("#c9e0dc"),
+		"spawn": Vector2(18.8, 4.0), "face": -90,
+		"lights": [Vector2(3, 4), Vector2(8, 4), Vector2(13, 4), Vector2(18, 4)],
+		"marks": {
+			"采血窗口": Vector3(14.5, 0, 1.15), "队1": Vector3(13.2, 0, 1.6), "队2": Vector3(12.2, 0, 1.75), "队3": Vector3(11.2, 0, 1.9), "队4": Vector3(10.2, 0, 2.05), "队5": Vector3(9.2, 0, 2.2),
+			"队6": Vector3(8.2, 0, 2.35), "队7": Vector3(7.2, 0, 2.5), "队伍外": Vector3(7.6, 0, 3.4), "队5旁": Vector3(9.6, 0, 3.0), "窗口旁": Vector3(14.0, 0, 1.9),
+			"队伍旁": Vector3(11.8, 0, 3.1), "大厅中": Vector3(10.0, 0, 4.2), "大厅东": Vector3(15.5, 0, 4.2),
+			"视力表": Vector3(0.0, 0, 4.0), "五米线": Vector3(5.0, 0, 4.0), "五米线后": Vector3(6.3, 0, 4.7), "五米线旁": Vector3(5.8, 0, 3.1), "视力表旁": Vector3(1.0, 0, 2.9),
+			"登记椅": Vector3(2.4, 0, 7.2), "登记桌旁": Vector3(3.6, 0, 5.9), "登记桌前": Vector3(2.4, 0, 5.7),
+			"秤": Vector3(19.2, 0, 2.8), "秤前": Vector3(18.2, 0, 2.9), "门口": Vector3(19.0, 0, 4.0),
+			"候检椅1": Vector3(13.2, 0, 7.3), "候检椅2": Vector3(13.8, 0, 7.3), "候检椅3": Vector3(14.4, 0, 7.3), "候检椅前": Vector3(13.8, 0, 6.2),
+		},
+		"props": [
+			{"k": "door", "wall": "n", "at": 2.0, "label": "内科"},
+			{"k": "door", "wall": "n", "at": 5.0, "label": "外科"},
+			{"k": "door", "wall": "n", "at": 8.0, "label": "眼科 耳鼻喉"},
+			{"k": "decor", "d": "paper", "x": 10.3, "y": 1.5, "z": 0.01, "w": 0.8, "h": 1.0, "c": Color("#fbfaf5"), "text": "体检须知"},
+			# 采血窗口：一排台子，上面一道玻璃隔断，牌子和叫号屏
+			{"k": "box", "box": Vector3(6.0, 1.05, 0.7), "x": 14.5, "z": 0.35, "c": Color("#e8edf0")},
+			{"k": "box", "box": Vector3(6.2, 0.05, 0.8), "x": 14.5, "z": 0.4, "y": 1.05, "c": Color("#9fc3c9"), "solid": false},
+			{"k": "box", "box": Vector3(6.0, 1.1, 0.03), "x": 14.5, "z": 0.72, "y": 1.1, "c": Color("#d6eaf0"), "solid": false},
+			{"k": "box", "box": Vector3(0.05, 1.1, 0.05), "x": 12.5, "z": 0.72, "y": 1.1, "c": Color("#9aa4ae"), "solid": false},
+			{"k": "box", "box": Vector3(0.05, 1.1, 0.05), "x": 14.5, "z": 0.72, "y": 1.1, "c": Color("#9aa4ae"), "solid": false},
+			{"k": "box", "box": Vector3(0.05, 1.1, 0.05), "x": 16.5, "z": 0.72, "y": 1.1, "c": Color("#9aa4ae"), "solid": false},
+			{"k": "box", "box": Vector3(2.4, 0.42, 0.04), "x": 13.5, "z": 0.04, "y": 2.35, "c": Color("#d9534f"), "solid": false, "text": "采血处", "ts": 60},
+			{"k": "box", "box": Vector3(1.4, 0.38, 0.05), "x": 16.6, "z": 0.04, "y": 2.35, "c": Color("#2b3340"), "solid": false, "glow": 0.4, "text": "请 23 号", "ts": 40, "tc": Color("#ff7a5c")},
+			{"k": "m", "m": "kenney/computerScreen", "x": 13.0, "z": 0.3, "y": 1.05, "s": 1.0, "r": 180, "solid": false},
+			{"k": "m", "m": "kenney/computerScreen", "x": 16.0, "z": 0.3, "y": 1.05, "s": 1.0, "r": 180, "solid": false},
+			# 西墙：视力表，地上的五米线，旁边的登记桌
+			{"k": "decor", "d": "eyechart", "x": 0.04, "y": 1.7, "z": 4.0, "r": 90},
+			{"k": "box", "box": Vector3(0.08, 0.012, 1.4), "x": 5.0, "z": 4.0, "c": Color("#e3c16f"), "solid": false},
+			{"k": "table", "x": 2.4, "z": 6.6, "w": 1.4, "d": 0.6, "h": 0.75, "c": Color("#f3efe6")},
+			{"k": "chair", "x": 2.4, "z": 7.2, "c": Color("#4f86c6")},
+			{"k": "box", "box": Vector3(0.4, 0.01, 0.3), "x": 2.2, "z": 6.55, "y": 0.75, "c": Color("#fbfaf5"), "solid": false},
+			# 布帘隔间、候检椅、身高体重秤、饮水机
+			{"k": "decor", "d": "drape", "x": 9.0, "z": 6.6, "w": 1.8, "deep": 1.6},
+			{"k": "decor", "d": "drape", "x": 11.2, "z": 6.6, "w": 1.8, "deep": 1.6},
+			{"k": "block", "x": 9.0, "z": 6.6, "w": 1.8, "d": 1.6},
+			{"k": "block", "x": 11.2, "z": 6.6, "w": 1.8, "d": 1.6},
+			{"k": "seats", "x": 15.0, "z": 7.3, "w": 4.2, "n": 7, "c": Color("#4f86c6")},
+			{"k": "seats", "x": 5.6, "z": 7.3, "w": 2.4, "n": 4, "c": Color("#4f86c6")},
+			{"k": "decor", "d": "scale", "x": 19.2, "z": 2.8, "r": -90},
+			{"k": "box", "box": Vector3(0.34, 0.95, 0.34), "x": 19.6, "z": 6.6, "c": Color("#eef1f3")},
+			{"k": "box", "box": Vector3(0.26, 0.42, 0.26), "x": 19.6, "z": 6.6, "y": 0.95, "c": Color("#9fcbe6"), "solid": false},
+			{"k": "window", "wall": "s", "at": 6.5, "w": 2.4, "h": 1.3, "y": 1.2},
+			{"k": "window", "wall": "s", "at": 15.0, "w": 2.4, "h": 1.3, "y": 1.2},
+			{"k": "box", "box": Vector3(3.6, 0.5, 0.04), "x": 10.5, "z": 7.97, "y": 2.35, "c": Color("#c8302c"), "solid": false, "text": "高考考生体检", "ts": 70},
+			{"k": "m", "m": "kenney/pottedPlant", "x": 0.6, "z": 7.4},
+			{"k": "m", "m": "kenney/pottedPlant", "x": 19.4, "z": 0.6},
+			{"k": "door", "wall": "e", "at": 4.0, "to": "classroom", "label": "回学校"},
+		],
+		"crowds": {
+			# 别班的同学：一个夹在我们班的队伍里（队6），几个坐着等，一个在布帘外面等，一个在接水
+			"体检": [
+				{"m": "student_m", "x": 8.2, "z": 2.35, "r": 95},
+				{"m": "student_f", "x": 15.6, "z": 7.3, "r": 180, "sit": true},
+				{"m": "student_m", "x": 16.8, "z": 7.3, "r": 180, "sit": true},
+				{"m": "student_f", "x": 4.7, "z": 7.3, "r": 180, "sit": true},
+				{"m": "student_m", "x": 10.1, "z": 5.2, "r": 0},
+				{"m": "student_f", "x": 19.0, "z": 6.3, "r": 90},
+			],
+		},
+	},
+	"hospital": {
+		# 医院门诊楼二楼，骨科的候诊走廊（第 17 天陪大壮复查）：北墙一排诊室的门和叫号屏，南墙一排窗，窗下和走廊中间两排候诊椅；
+		# 西头是电梯（从这里来、从这里走），东头是护士站
+		"size": Vector2(18, 7), "wall_h": 3.0, "floor": Color("#dfe4e6"), "floor_tex": "tile",
+		"wall": Color("#f4f6f5"), "ceiling": Color("#f8f9f9"), "dado": Color("#bcd5d9"),
+		"spawn": Vector2(1.6, 3.5), "face": 90,
+		"lights": [Vector2(3, 3.5), Vector2(7.5, 3.5), Vector2(12, 3.5), Vector2(16, 3.5)],
+		"marks": {
+			"椅子1": Vector3(4.3, 0, 6.25), "椅子2": Vector3(4.9, 0, 6.25), "椅子3": Vector3(5.5, 0, 6.25), "椅子前": Vector3(5.5, 0, 5.25), "椅子1前": Vector3(4.3, 0, 5.25), "椅子2前": Vector3(4.9, 0, 5.25), "椅子西": Vector3(3.0, 0, 5.3),
+			"电梯": Vector3(0.0, 0, 3.5), "电梯口": Vector3(0.9, 0, 3.5), "电梯前": Vector3(2.0, 0, 4.5),
+			"诊室门": Vector3(7.5, 0, 0.8), "诊室门前": Vector3(7.5, 0, 1.8), "走廊中": Vector3(9.0, 0, 5.1), "护士站前": Vector3(15.6, 0, 2.1),
+		},
+		"props": [
+			{"k": "door", "wall": "n", "at": 4.0, "label": "骨科一诊室"},
+			{"k": "door", "wall": "n", "at": 7.5, "label": "骨科二诊室"},
+			{"k": "door", "wall": "n", "at": 11.0, "label": "骨科三诊室"},
+			{"k": "box", "box": Vector3(1.6, 0.45, 0.05), "x": 9.25, "z": 0.04, "y": 2.3, "c": Color("#2b3340"), "solid": false, "glow": 0.4, "text": "请 17 号 就诊", "ts": 36, "tc": Color("#ff7a5c")},
+			{"k": "decor", "d": "frame", "x": 5.75, "y": 1.6, "z": 0.0, "w": 0.8, "h": 1.0, "c": Color("#8fb5c9")},
+			{"k": "decor", "d": "frame", "x": 13.2, "y": 1.6, "z": 0.0, "w": 0.8, "h": 1.0, "c": Color("#a9c79b")},
+			# 护士站
+			{"k": "box", "box": Vector3(3.2, 1.1, 0.8), "x": 15.6, "z": 1.0, "c": Color("#e8eef0")},
+			{"k": "box", "box": Vector3(3.4, 0.05, 0.9), "x": 15.6, "z": 1.0, "y": 1.1, "c": Color("#9fc3c9"), "solid": false},
+			{"k": "box", "box": Vector3(1.4, 0.36, 0.04), "x": 15.6, "z": 0.04, "y": 2.3, "c": Color("#4f9a9a"), "solid": false, "text": "护士站", "ts": 50},
+			{"k": "m", "m": "kenney/computerScreen", "x": 15.0, "z": 0.9, "y": 1.1, "s": 1.0, "r": 180, "solid": false},
+			# 候诊椅（人朝北，看着诊室的门）
+			{"k": "seats", "x": 5.5, "z": 6.25, "w": 4.2, "n": 7, "c": Color("#3f7fb8")},
+			{"k": "seats", "x": 11.5, "z": 6.25, "w": 4.2, "n": 7, "c": Color("#3f7fb8")},
+			{"k": "seats", "x": 5.5, "z": 3.9, "w": 4.2, "n": 7, "c": Color("#3f7fb8")},
+			{"k": "seats", "x": 11.5, "z": 3.9, "w": 4.2, "n": 7, "c": Color("#3f7fb8")},
+			{"k": "window", "wall": "s", "at": 3.5, "w": 2.2, "h": 1.4, "y": 1.1},
+			{"k": "window", "wall": "s", "at": 8.5, "w": 2.2, "h": 1.4, "y": 1.1},
+			{"k": "window", "wall": "s", "at": 14.5, "w": 2.2, "h": 1.4, "y": 1.1},
+			# 西头的电梯：不锈钢门，上面亮着楼层
+			{"k": "door", "wall": "w", "at": 3.5, "to": "road", "label": "电梯", "c": Color("#c3cad0")},
+			{"k": "box", "box": Vector3(0.5, 0.26, 0.05), "x": 0.04, "z": 3.5, "y": 2.55, "r": 90, "c": Color("#2b3340"), "solid": false, "glow": 0.4, "text": "2", "ts": 44, "tc": Color("#ff7a5c")},
+			{"k": "box", "box": Vector3(0.12, 0.26, 0.04), "x": 0.03, "z": 4.35, "y": 1.1, "r": 90, "c": Color("#9aa4ae"), "solid": false},
+			{"k": "m", "m": "kenney/pottedPlant", "x": 17.4, "z": 6.4},
+			{"k": "m", "m": "kenney/trashcan", "x": 8.4, "z": 6.6, "s": 1.4},
+		],
+		"crowds": {
+			"候诊": [
+				{"m": "student_f", "x": 10.3, "z": 3.9, "r": 180, "sit": true},
+				{"m": "student_m", "x": 12.7, "z": 6.25, "r": 180, "sit": true},
+				{"m": "student_m", "x": 14.8, "z": 2.3, "r": 0},
+			],
+		},
+	},
+	"tingyu_home": {
+		# 听雨家楼下（第 10 天）：老小区"梧桐里"。北边一道铁栏杆和小区大门，门里一栋六层的老居民楼——五楼那扇绿窗帘的窗是她家（剧本 > 灯 亮）；
+		# 门里西边一个自行车棚，东边门卫室。南边是人行道（一条长凳、一盏路灯、一个花坛）和马路
+		"size": Vector2(26, 14), "outdoor": true, "floor": Color("#c9c5bf"), "floor_tex": "paving", "ground": Color("#a9aaa6"),
+		"spawn": Vector2(1.8, 6.6), "from": {"road": Vector2(1.8, 6.6)}, "face": 90,
+		"marks": {
+			"小区门口": Vector3(13.0, 0, 4.7), "门里": Vector3(13.0, 0, 2.8), "楼门口": Vector3(16.94, 0, 0.5), "门口外": Vector3(13.0, 0, 5.9),
+			"长凳左": Vector3(12.6, 0, 7.6), "长凳右": Vector3(13.4, 0, 7.6), "长凳前": Vector3(13.0, 0, 6.6), "长凳东": Vector3(14.6, 0, 7.2),
+			"路灯下": Vector3(10.6, 0, 7.4), "路西": Vector3(5.0, 0, 6.6), "巷口": Vector3(1.8, 0, 6.6), "车棚": Vector3(5.0, 0, 3.0),
+			"窗": Vector3(16.94, 13.35, -1.0),   # 站在她家窗里的人脚下（窗的中间再高 1.3 米）
+		},
+		"props": [
+			# 居民楼：正面贴着 z = -1，五楼（从左数第六扇）是她家
+			{"k": "building", "x": 13, "z": -5, "w": 21, "d": 8, "h": 19.2, "c": Color("#e6d9c6")},
+			{"k": "litwin", "x": 16.94, "y": 14.65, "z": -0.9, "w": 1.5, "h": 1.6, "curtain": Color("#6f9f6a")},
+			{"k": "box", "box": Vector3(1.5, 2.3, 0.08), "x": 16.94, "z": -0.94, "c": Color("#4f6f5a"), "solid": false},
+			{"k": "box", "box": Vector3(2.2, 0.1, 0.9), "x": 16.94, "z": -0.55, "y": 2.45, "c": Color("#d9d4ca"), "solid": false},
+			{"k": "box", "box": Vector3(2.0, 0.12, 0.5), "x": 16.94, "z": -0.75, "c": Color("#c9c5bf"), "solid": false},
+			{"k": "box", "box": Vector3(0.6, 0.25, 0.04), "x": 16.94, "z": -0.9, "y": 2.65, "c": Color("#2f5f96"), "solid": false, "text": "3单元", "ts": 30},
+			# 铁栏杆、大门的两根柱子和门头、半开的铁门、门卫室
+			{"k": "fence", "a": Vector2(0.1, 4.0), "b": Vector2(11.0, 4.0), "h": 1.8, "c": Color("#556b63")},
+			{"k": "fence", "a": Vector2(15.0, 4.0), "b": Vector2(25.9, 4.0), "h": 1.8, "c": Color("#556b63")},
+			{"k": "box", "box": Vector3(0.6, 2.4, 0.6), "x": 10.9, "z": 4.0, "c": Color("#cfc4b2")},
+			{"k": "box", "box": Vector3(0.6, 2.4, 0.6), "x": 15.1, "z": 4.0, "c": Color("#cfc4b2")},
+			{"k": "box", "box": Vector3(4.8, 0.55, 0.25), "x": 13.0, "z": 4.0, "y": 2.4, "c": Color("#8a4b3a"), "solid": false, "text": "梧桐里", "ts": 90, "tc": Color("#f6e7c2")},
+			{"k": "box", "box": Vector3(1.8, 1.7, 0.05), "x": 11.5, "z": 3.3, "r": 70, "c": Color("#556b63"), "solid": false},
+			{"k": "box", "box": Vector3(2.0, 2.4, 1.6), "x": 18.2, "z": 2.3, "c": Color("#e9e4da"), "text": "门卫"},
+			# 自行车棚
+			{"k": "box", "box": Vector3(5.2, 0.08, 2.2), "x": 5.0, "z": 1.7, "y": 2.2, "c": Color("#7fa3a8"), "solid": false},
+			{"k": "box", "box": Vector3(0.08, 2.2, 0.08), "x": 2.5, "z": 0.7, "c": Color("#8b949c"), "solid": false},
+			{"k": "box", "box": Vector3(0.08, 2.2, 0.08), "x": 7.5, "z": 0.7, "c": Color("#8b949c"), "solid": false},
+			{"k": "box", "box": Vector3(0.08, 2.2, 0.08), "x": 2.5, "z": 2.7, "c": Color("#8b949c"), "solid": false},
+			{"k": "box", "box": Vector3(0.08, 2.2, 0.08), "x": 7.5, "z": 2.7, "c": Color("#8b949c"), "solid": false},
+			{"k": "decor", "d": "bike", "x": 3.3, "z": 1.7, "r": 90, "c": Color("#3f7fbf")},
+			{"k": "decor", "d": "bike", "x": 4.1, "z": 1.7, "r": 90, "c": Color("#b8473f")},
+			{"k": "decor", "d": "bike", "x": 4.9, "z": 1.7, "r": 90, "c": Color("#3a3f4a")},
+			{"k": "decor", "d": "bike", "x": 6.5, "z": 1.7, "r": 90, "c": Color("#6f9f6a")},
+			{"k": "tree", "x": 1.0, "z": 0.8, "s": 0.9}, {"k": "tree", "x": 23.8, "z": 1.6, "s": 1.0},
+			# 人行道和马路
+			{"k": "box", "box": Vector3(26, 0.02, 5.0), "x": 13, "z": 11.5, "c": Color("#70747c"), "solid": false},
+			{"k": "box", "box": Vector3(26, 0.1, 0.24), "x": 13, "z": 8.95, "c": Color("#e4e1da"), "solid": false},
+			{"k": "box", "box": Vector3(1.6, 0.025, 0.14), "x": 4, "z": 11.5, "c": Color("#e8e4da"), "solid": false},
+			{"k": "box", "box": Vector3(1.6, 0.025, 0.14), "x": 10, "z": 11.5, "c": Color("#e8e4da"), "solid": false},
+			{"k": "box", "box": Vector3(1.6, 0.025, 0.14), "x": 16, "z": 11.5, "c": Color("#e8e4da"), "solid": false},
+			{"k": "box", "box": Vector3(1.6, 0.025, 0.14), "x": 22, "z": 11.5, "c": Color("#e8e4da"), "solid": false},
+			{"k": "bench", "x": 13.0, "z": 7.6, "w": 2.0, "c": Color("#c9a77c"), "face": 180},   # 坐着朝北，看得见她家的窗
+			{"k": "lamp_post", "x": 10.5, "z": 8.5, "lamp": true},
+			{"k": "planter", "x": 17.6, "z": 7.9, "w": 2.8, "d": 0.8},
+			{"k": "tree", "x": 6.0, "z": 8.4, "s": 0.8}, {"k": "tree", "x": 21.0, "z": 8.4, "s": 0.8},
+			{"k": "decor", "d": "wires", "x": 13, "z": 13.6, "w": 30, "n": 3},
+			# 马路对面
+			{"k": "m", "m": "kenney/commercial/building-e", "x": 2.0, "z": 22.0, "r": 180, "wall": true},
+			{"k": "m", "m": "kenney/commercial/building-j", "x": 15.0, "z": 23.4, "r": 180, "wall": true},
+			{"k": "m", "m": "kenney/commercial/building-h", "x": 29.0, "z": 21.8, "r": 180, "wall": true},
+			{"k": "gate", "x": 0.8, "z": 6.6, "w": 1.2, "d": 3.0, "to": "road", "label": "回家"},
+		],
+	},
+	"seaside": {
+		# 海边小镇（周野骑车找海那天）：北边一排矮房子，中间一家和楼下一模一样的便利店，门口一条长凳；
+		# 往南过了马路是一道矮堤，矮堤中间断开一截（"坡顶"），下面是沙滩，再往南是海（地图南边就是岸线）。
+		# 东边一道防波堤伸进海里，尽头一座褪了色的红白小灯塔
+		"size": Vector2(44, 20), "outdoor": true, "floor": Color("#e4d3ae"), "floor_tex": "sand", "ground": Color("#cdbb94"), "ocean": true,
+		"spawn": Vector2(2.0, 5.5), "from": {"road": Vector2(2.0, 5.5)}, "face": 90,
+		"marks": {
+			"便利店": Vector3(12.0, 0, 0.0), "店门口": Vector3(12.0, 0, 1.0), "店前左": Vector3(10.8, 0, 2.0), "店前右": Vector3(12.4, 0, 2.0),
+			"长凳左": Vector3(7.9, 0, 0.6), "长凳右": Vector3(8.9, 0, 0.6), "长凳前": Vector3(8.4, 0, 1.6), "自行车": Vector3(6.2, 0, 2.7),
+			"坡顶": Vector3(30.0, 0, 7.6), "坡顶旁": Vector3(28.7, 0, 7.0), "堤口": Vector3(30.0, 0, 8.6), "沙滩": Vector3(30.0, 0, 13.0),
+			"海边": Vector3(30.4, 0, 18.4), "海边左": Vector3(29.0, 0, 17.8), "海边后": Vector3(28.6, 0, 16.4), "防波堤": Vector3(36.0, 0.1, 18.5),
+			"海": Vector3(31.0, 0, 70.0), "灯塔": Vector3(36.0, 0, 49.0),
+		},
+		"props": [
+			# 人行道、马路、矮堤（中间断开一截，下沙滩）
+			{"k": "box", "box": Vector3(44, 0.03, 3.0), "x": 22, "z": 1.5, "c": Color("#c9c5bf"), "solid": false},
+			{"k": "box", "box": Vector3(44, 0.02, 5.0), "x": 22, "z": 5.5, "c": Color("#7a7d83"), "solid": false},
+			{"k": "box", "box": Vector3(44, 0.1, 0.24), "x": 22, "z": 3.0, "c": Color("#e4e1da"), "solid": false},
+			{"k": "box", "box": Vector3(1.6, 0.025, 0.14), "x": 6, "z": 5.5, "c": Color("#e8e4da"), "solid": false},
+			{"k": "box", "box": Vector3(1.6, 0.025, 0.14), "x": 14, "z": 5.5, "c": Color("#e8e4da"), "solid": false},
+			{"k": "box", "box": Vector3(1.6, 0.025, 0.14), "x": 22, "z": 5.5, "c": Color("#e8e4da"), "solid": false},
+			{"k": "box", "box": Vector3(1.6, 0.025, 0.14), "x": 38, "z": 5.5, "c": Color("#e8e4da"), "solid": false},
+			{"k": "box", "box": Vector3(28, 0.5, 0.4), "x": 14, "z": 8.4, "c": Color("#d9d4c8")},
+			{"k": "box", "box": Vector3(12, 0.5, 0.4), "x": 38, "z": 8.4, "c": Color("#d9d4c8")},
+			{"k": "decor", "d": "rail", "x": 14, "y": 0.5, "z": 8.4, "w": 27.6},
+			{"k": "decor", "d": "rail", "x": 38, "y": 0.5, "z": 8.4, "w": 11.6},
+			# 便利店（和楼下那家一样）、长凳、饮料机、花坛；两边的矮房子
+			{"k": "building", "x": 12, "z": -4, "w": 10, "d": 8, "h": 4.2, "c": Color("#f7f6f1"), "text": "便利店", "sign": Color("#3f9a86")},
+			{"k": "bench", "x": 8.4, "z": 0.6, "w": 2.2, "c": Color("#c9a77c"), "face": 0},
+			{"k": "decor", "d": "vending", "x": 17.8, "z": 0.5, "c": Color("#e6ebee")},
+			{"k": "box", "box": Vector3(1.0, 1.85, 0.46), "x": 17.8, "z": 0.26, "c": Color("#d5dbdf")},
+			{"k": "planter", "x": 2.4, "z": 0.4, "w": 3.2, "d": 0.6},
+			{"k": "m", "m": "kenney/commercial/building-c", "x": -5.4, "z": -4.95, "wall": true},
+			{"k": "m", "m": "kenney/commercial/building-f", "x": 25.0, "z": -4.7, "wall": true},
+			{"k": "m", "m": "kenney/commercial/building-d", "x": 34.6, "z": -4.1, "wall": true},
+			{"k": "m", "m": "kenney/commercial/building-b", "x": 44.0, "z": -4.3, "wall": true},
+			{"k": "decor", "d": "bike", "x": 5.6, "z": 2.2, "r": 15, "c": Color("#3f7fbf")},
+			{"k": "decor", "d": "bike", "x": 6.8, "z": 2.4, "r": -10, "c": Color("#b8473f")},
+			{"k": "lamp_post", "x": 20, "z": 0.6, "lamp": true}, {"k": "lamp_post", "x": 33, "z": 0.6, "lamp": true},
+			{"k": "tree", "x": 22.5, "z": 0.9, "s": 0.85}, {"k": "tree", "x": 40.0, "z": 0.9, "s": 0.9},
+			# 沙滩上：几块礁石、一块牌子；防波堤和尽头的灯塔（在海里，走不过去）
+			{"k": "box", "box": Vector3(1.2, 0.5, 0.9), "x": 33.6, "z": 16.8, "r": 20, "c": Color("#8f8a80")},
+			{"k": "box", "box": Vector3(0.8, 0.35, 0.7), "x": 34.6, "z": 17.6, "r": -15, "c": Color("#9b958a")},
+			{"k": "box", "box": Vector3(0.08, 1.4, 0.08), "x": 24.0, "z": 10.2, "c": Color("#8b949c"), "solid": false},
+			{"k": "box", "box": Vector3(0.9, 0.5, 0.04), "x": 24.0, "z": 10.2, "y": 1.2, "r": 180, "c": Color("#f4f1ea"), "solid": false, "text": "注意安全", "ts": 30, "tc": Color("#c8302c")},
+			{"k": "box", "box": Vector3(2.4, 1.2, 36), "x": 36, "z": 32, "y": -1.1, "c": Color("#bdb8ae"), "solid": false},
+			{"k": "lighthouse", "x": 36, "z": 49, "y": 0.1, "s": 3.0, "faded": true},
 		],
 	},
 	"bedroom": {

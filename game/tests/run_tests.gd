@@ -208,18 +208,38 @@ func _check_invite(story, m: Dictionary) -> void:
 # 每个过场指令需要几个参数（第一个总是人，路人/音乐/等待 除外）
 const CMDS := {"镜头": 1, "等待": 0, "音乐": 0, "黑屏": 0, "亮屏": 0, "路人": 1, "全景": 0, "操控": 2, "藏": 1,
 	"站": 2, "走": 2, "跑": 2, "看": 2, "动作": 2, "特写": 1, "背影": 1, "双人": 2, "过肩": 1,
-	"拿": 2, "表情": 2, "烟花": 1}
+	"拿": 2, "表情": 2, "烟花": 1, "灯": 1, "地点": 1, "天色": 1}
 
 
 # 照着剧本走一遍：选项的每一支都从同样的站位开始走
+# 剧本中途写了 > 地点 的事件，按地点切成几段，每段当作在那张地图上的一个事件检查
+func _parts(ev: Dictionary) -> Array:
+	var out := []
+	var cur := ev.duplicate()
+	cur.body = []
+	for n in ev.body:
+		if n.k == "cmd" and n.name == "地点":
+			out.append(cur)
+			cur = ev.duplicate()
+			cur.map = Cast.place_id(n.args[0]) if n.args else ""
+			cur.body = []
+			_ok(cur.map != "", "%s:%d 没有叫 %s 的地点" % [ev.file, n.line, n.args[0] if n.args else ""])
+			if cur.map == "":
+				cur.map = ev.map
+			continue
+		cur.body.append(n)
+	out.append(cur)
+	return out
+
+
 func _check_staging(story) -> void:
 	var font: Font = load("res://assets/fonts/NotoSansSC-Game.otf")
-	for ev in story.events:
+	for ev in story.events.reduce(func(acc, e): return acc + _parts(e), []):
 		var out := {"flags": {}, "conds": [], "cmds": []}
 		_collect(ev.body, out)
 		if out.cmds.is_empty():
 			continue
-		var node := PlaceBuilder.build(ev.map if ev.map != "" else "bedroom", font)
+		var node := PlaceBuilder.build(ev.map if ev.map != "" else "bedroom", font, ev.from, ev.slots[0] if ev.slots else 0)
 		root.add_child(node)
 		await physics_frame
 		await physics_frame
@@ -352,25 +372,32 @@ func _sight_cmd(ev: Dictionary, c: Dictionary, st: Dictionary) -> void:
 func _sight_path(ev: Dictionary, c: Dictionary, who: String, stops: Array, marks: Dictionary, st: Dictionary) -> void:
 	if not st.at.has(who) or "不等" in c.args:
 		return
-	var others := []   # [名字, Vector2]
+	var others := []   # [名字, Vector2, 脚离地多高]
 	for w in st.at:
 		if w != who and not st.hidden.has(w):
-			others.append([Cast.short_name(w), Vector2(st.at[w].x, st.at[w].z)])
+			others.append([Cast.short_name(w), Vector2(st.at[w].x, st.at[w].z), st.at[w].y])
 	if st.extras_on:
 		for e in st.extras:
-			others.append(["路人", Vector2(e.x, e.z)])
+			others.append(["路人", Vector2(e.x, e.z), e.get("y", 0.0)])
 	var from := Vector2(st.at[who].x, st.at[who].z)
+	var from_y: float = st.at[who].y
 	for s in stops:
 		if not marks.has(s):
 			return
 		var to := Vector2(marks[s].x, marks[s].z)
+		var to_y: float = marks[s].y
 		for o in others:
 			var p: Vector2 = o[1]
 			var near := Geometry2D.get_closest_point_to_segment(p, from, to)
+			# 楼梯间里上下差了半层以上（一个在楼梯上，一个在底下的平台上）碰不到
+			var t := 0.0 if from.is_equal_approx(to) else near.distance_to(from) / from.distance_to(to)
+			if absf(lerpf(from_y, to_y, t) - o[2]) > 1.2:
+				continue
 			# 走到某人身边停下（终点挨着 TA）不算穿过
 			if near.distance_to(p) < 0.4 and near.distance_to(to) > 0.3:
 				_sight_say("%s 穿人 %d %s" % [ev.id, c.line, o[0]], "%s %s 走到 %s 的路上从 %s 身上穿过去了。加一个绕开的中间点" % ["%s:%d" % [ev.file, c.line], Cast.short_name(who), s, o[0]])
 		from = to
+		from_y = to_y
 
 
 # 独一份的东西不能同时在两个人手里（藏起来的人手里的不算）
@@ -418,7 +445,7 @@ func _sight_look(ev: Dictionary, n: Dictionary, st: Dictionary, node: Node3D) ->
 			here.append([Cast.short_name(who), st.at[who]])
 	if st.extras_on:
 		for e in st.extras:
-			here.append(["路人", Vector3(e.x, 0, e.z)])
+			here.append(["路人", Vector3(e.x, e.get("y", 0.0), e.z)])
 	for i in here.size():
 		for j in range(i + 1, here.size()):
 			if here[i][0] == "路人" and here[j][0] == "路人":
@@ -497,6 +524,15 @@ func _walk_through(ev: Dictionary, cmds: Array, node: Node3D) -> void:
 			continue
 		if c.name == "烟花":
 			_ok(c.args[0] in ["来", "最后", "停"], "%s 烟花只能写 来 / 最后 / 停" % where)
+			continue
+		if c.name == "灯":
+			_ok(c.args[0] in ["亮", "灭"], "%s 灯只能写 亮 / 灭" % where)
+			continue
+		if c.name == "天色":
+			_ok(c.args[0] in ["白天", "傍晚", "晚上"], "%s 天色只能写 白天 / 傍晚 / 晚上" % where)
+			continue
+		if c.name == "地点":   # 分段检查时已经从这里切开了，还剩下的就是写在选项、条件块里的
+			_ok(false, "%s > 地点 只能写在最外层（不能在选项、? 条件块里）" % where)
 			continue
 		_ok(who_ok.call(c.args[0]), "%s %s 不在这个事件的 人物 里" % [where, c.args[0]])
 		if c.name == "双人":
@@ -737,9 +773,11 @@ func _check_places() -> void:
 		var crowds: Array = []
 		for k in data.get("crowds", {}):
 			crowds.append_array(data.crowds[k])
+		var lift := {}   # 站在台上的路人（合唱）脚离地多高
 		for e in data.get("extras", []) + data.get("weekend_extras", []) + crowds:
 			if not e.get("sit", false):
 				standing["路人 %s,%s" % [e.x, e.z]] = Vector2(e.x, e.z)
+				lift["路人 %s,%s" % [e.x, e.z]] = e.get("y", 0.0)
 		# 玩家角色进门的地方不能和人站在一起（0.28 + 0.3）
 		for a in entries:
 			for b in standing:
@@ -750,7 +788,7 @@ func _check_places() -> void:
 			_ok(p.x > 0.2 and p.y > 0.2 and p.x < data.size.x - 0.2 and p.y < data.size.y - 0.2, "%s 的 %s %s 在地图外面" % [m, k, p])
 			var q := PhysicsShapeQueryParameters3D.new()
 			q.shape = shape
-			q.transform = Transform3D(Basis(), Vector3(p.x, 0.85, p.y))
+			q.transform = Transform3D(Basis(), Vector3(p.x, 0.85 + lift.get(k, 0.0), p.y))
 			q.collision_mask = 1 | 4
 			var hits := space.intersect_shape(q, 1)
 			_ok(hits.is_empty(), "%s 的 %s %s 卡在东西里" % [m, k, p])

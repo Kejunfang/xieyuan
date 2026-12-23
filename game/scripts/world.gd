@@ -26,7 +26,7 @@ func is_school_time() -> bool:
 func place_open(map: String) -> bool:
 	var weekday: int = state.weekday()
 	match map:
-		"classroom", "corridor", "library", "rooftop", "playground", "cafeteria":
+		"classroom", "corridor", "library", "rooftop", "playground", "cafeteria", "hall":
 			return is_school_time()
 		"road", "bedroom":
 			return not (weekday < 5 and state.slot == 0)
@@ -38,7 +38,7 @@ func place_open(map: String) -> bool:
 func closed_reason(map: String) -> String:
 	if map == "mall" and state.slot == 2:
 		return "商场已经打烊了。"
-	if map in ["classroom", "corridor", "library", "rooftop", "playground", "cafeteria"]:
+	if map in ["classroom", "corridor", "library", "rooftop", "playground", "cafeteria", "hall"]:
 		return "学校已经关门了。" if state.weekday() < 5 else "周末学校不开门。"
 	return "现在还在上课，去不了。"
 
@@ -227,7 +227,8 @@ func run(ev: Dictionary, presenter) -> void:
 	state.dates.erase(ev.id)
 	if ev.type in ["同行", "日常", "邀约"]:
 		for who in ev.cast:
-			state.rel[who] += 1
+			if state.rel.has(who):   # 有模型的配角（奶奶）不算
+				state.rel[who] += 1
 	if ev.type == "日常":
 		for who in ev.cast:
 			state.daily[who] = state.day
@@ -268,7 +269,8 @@ func apply_fx(fx: Array, ev: Dictionary, presenter) -> void:
 			"close":
 				var whos: Array = [e.who] if e.who != "" else ev.cast
 				for w in whos:
-					state.rel[w] += e.n
+					if state.rel.has(w):   # 有模型的配角（奶奶）不算
+						state.rel[w] += e.n
 			"flag":
 				state.add_flag(e.name)
 			"unflag":

@@ -18,7 +18,7 @@ const Settings := preload("res://scripts/settings.gd")
 const RUN_SPEED := 4.0
 const WALK_SPEED := 2.1
 const SEA_DAYS := [28, 12]       # 倒数第几天天台上看得见海（周野说一年只有十几天；第 12 天是晚会夜里放烟花）
-const SCHOOL := ["classroom", "corridor", "cafeteria", "library", "playground", "rooftop"]
+const SCHOOL := ["classroom", "corridor", "cafeteria", "library", "playground", "rooftop", "hall", "stairwell"]
 const TALK_DIST := 1.9
 const LOOK_DIST := 1.1
 const CAM_KEY_SPEED := 2.2      # J/L 左右转镜头（弧度/秒）
@@ -85,7 +85,7 @@ func _ready() -> void:
 
 	player = CharacterBody3D.new()
 	player.collision_layer = 8
-	player.collision_mask = 1 | 2 | 4
+	player.collision_mask = 1 | 2 | 4 | 32   # 32：楼梯井边上看不见的围栏
 	var shape := CollisionShape3D.new()
 	var cap := CapsuleShape3D.new()
 	cap.radius = 0.28
@@ -514,6 +514,8 @@ func roll_random() -> void:
 # caption：要换地方时，转场上写的那行字（一起度过时"放学后，你和小满一起去了操场。"）
 func run_event(ev: Dictionary, spends: bool, caption := "") -> void:
 	busy = true
+	_event = ev
+	_gaze.clear()
 	ui.set_controls_visible(false)
 	ui.cinema(true)
 	if ev.map != "" and ev.map != state.loc:
@@ -557,6 +559,8 @@ func run_event(ev: Dictionary, spends: bool, caption := "") -> void:
 	else:
 		_end_talk()
 		refresh()
+		if _sky >= 0:
+			_apply_time()
 	ui.cinema(false)
 	busy = false
 	_music_back = true
@@ -566,6 +570,8 @@ func _reset_stage() -> void:
 	_end_talk()
 	player.visible = true
 	refresh()
+	if _sky >= 0:
+		_apply_time()
 	# 过场里坐在椅子上的话，起来以后不能卡在桌椅里
 	var at := Vector3(player.position.x, 0, player.position.z)
 	for dist in [0.0, 0.8, 1.2]:
@@ -659,6 +665,7 @@ var _talk_with := ""
 var _staged := false         # 正在播走位和镜头都由剧本安排的事件
 var _music_back := false     # 事件放过自己的曲子：回到自由走动时换回这个地方的音乐
 var _fixed_shot := false     # 剧本指定了镜头：换人说话时镜头和朝向都不自动动，直到 > 过肩
+var _gaze := {}   # 每个人最后一次 > 看 的地方（背影仰拍对着高处用），事件开头清空
 var _framed: Array = []       # 特写、双人镜头对着谁（全景是 ["全景"]，谁都不算）。镜头外看得见的人一开口，就切到对着 TA 的过肩镜头
 
 
@@ -773,13 +780,15 @@ func _spawn(who: String, at: Vector2, ev) -> void:
 		var yaw = PlaceBuilder.seat_yaw(place, body.position, look.rotation.y)
 		if yaw != null:
 			look.rotation.y = yaw
-	var mark := _has_story(who, ev)
+	var mark := Cast.PEOPLE.has(who) and _has_story(who, ev)   # 有模型的配角（奶奶）只在剧情里出现，没有自己的剧情
 	look.show_mark(mark)
 	people[who] = {"body": body, "look": look, "ev": ev, "mark": mark}
 
 
 # 在学校穿校服；上学日白天在外面也还没换下来；周末、放学回家以后穿便服（<id>_casual.glb）
 func _outfit(id: String) -> String:
+	if id.begins_with("extra:"):
+		return Cast.MODELED[id.substr(6)]   # 有模型的配角只有一套衣服
 	var uniform: bool = state.loc in SCHOOL or (state.weekday() < 5 and state.slot < 2)
 	return id if uniform else id + "_casual"
 
@@ -845,7 +854,7 @@ func _set_extras(list: Array) -> void:
 		look.sitting = e.get("sit", false)
 		body.add_child(look)
 		place.add_child(body)
-		body.position = Vector3(e.x, 0, e.z)
+		body.position = Vector3(e.x, e.get("y", 0.0), e.z)   # y：站在台上的（合唱）
 		look.rotation.y = deg_to_rad(e.get("r", 0.0))
 		extras.append(body)
 
@@ -855,7 +864,7 @@ func _update_hud() -> void:
 
 
 func map_info(map: String) -> Dictionary:
-	var info := {"map": map, "people": []}
+	var info := {"map": map, "people": [], "left": state.left()}
 	var data: Dictionary = Places.PLACES[map]
 	var list: Array = placed.get(map, [])
 	for i in list.size():
@@ -864,6 +873,8 @@ func map_info(map: String) -> Dictionary:
 	if map == state.loc:
 		info.people = []
 		for who in people:
+			if not Cast.PEOPLE.has(who):
+				continue   # 有模型的配角（奶奶）不画在小地图上
 			var b: Node3D = people[who].body
 			info.people.append({"who": who, "pos": Vector2(b.position.x, b.position.z), "mark": people[who].mark})
 		info.player = Vector2(player.position.x, player.position.z)
@@ -873,7 +884,13 @@ func map_info(map: String) -> Dictionary:
 
 
 # 早上明亮，下午偏暖，晚上暗下来、灯亮起来
-func _apply_time() -> void:
+var _sky := -1   # 剧本 > 天色 临时换过的光（0 白天 1 傍晚 2 晚上）；事件播完换回这个时段的
+
+
+func _apply_time(slot := -1) -> void:
+	_sky = slot
+	if slot < 0:
+		slot = state.slot
 	var data: Dictionary = Places.PLACES[state.loc]
 	var outdoor: bool = data.get("outdoor", false)
 	# 网页用的渲染方式里，太阳光是按屏幕亮度直接叠上去的，所以亮度数字要很小，大了肤色会发黄发绿
@@ -882,22 +899,24 @@ func _apply_time() -> void:
 		[Color("#fff0d8"), 0.11 if outdoor else 0.3, Color("#e6ebf6"), 0.66 if outdoor else 0.56, Color("#4f9fe6"), Color("#cfe8f8"), Color("#84827e")],
 		[Color("#ffd9a6"), 0.1 if outdoor else 0.28, Color("#f3dcd8") if outdoor else Color("#f2e4d4"), 0.62 if outdoor else 0.56, Color("#6f8fd0"), Color("#ffcf9e"), Color("#8a7666")],
 		[Color("#9fb2f0"), 0.03, Color("#a9b2e0"), 0.5, Color("#141d45"), Color("#4a5490"), Color("#50587c")],
-	][state.slot]
+	][slot]
 	sun.light_color = pal[0]
 	sun.light_energy = pal[1]
-	sun.rotation_degrees = [Vector3(-55, -35, 0), Vector3(-24, -70, 0), Vector3(-60, 30, 0)][state.slot]
+	sun.rotation_degrees = [Vector3(-55, -35, 0), Vector3(-24, -70, 0), Vector3(-60, 30, 0)][slot]
 	env.ambient_light_color = pal[2]
 	env.ambient_light_energy = pal[3]
 	sky_mat.set_shader_parameter("top", pal[4])
 	sky_mat.set_shader_parameter("horizon", pal[5])
-	sky_mat.set_shader_parameter("night", 1.0 if state.slot == 2 else 0.0)
-	sky_mat.set_shader_parameter("skyline", 0.0 if data.has("ground_y") else 1.0)
+	sky_mat.set_shader_parameter("night", 1.0 if slot == 2 else 0.0)
+	sky_mat.set_shader_parameter("skyline", 0.0 if data.has("ground_y") or data.has("ocean") else 1.0)
+	if place.has_meta("ocean"):
+		place.get_meta("ocean").set_shader_parameter("night", 1.0 if slot == 2 else 0.0)
 	PlaceBuilder.panes.set_shader_parameter("sky", pal[5])
-	PlaceBuilder.panes.set_shader_parameter("night", 1.0 if state.slot == 2 else 0.0)
+	PlaceBuilder.panes.set_shader_parameter("night", 1.0 if slot == 2 else 0.0)
 	PlaceBuilder.glass.set_shader_parameter("albedo", pal[5])
 	PlaceBuilder.glass.set_shader_parameter("sky_top", pal[4])
-	PlaceBuilder.glass.set_shader_parameter("night", 1.0 if state.slot == 2 else 0.0)
-	RenderingServer.global_shader_parameter_set("city_night", 1.0 if state.slot == 2 else 0.0)
+	PlaceBuilder.glass.set_shader_parameter("night", 1.0 if slot == 2 else 0.0)
+	RenderingServer.global_shader_parameter_set("city_night", 1.0 if slot == 2 else 0.0)
 	if outdoor:
 		env.background_mode = Environment.BG_SKY
 		env.fog_enabled = true
@@ -909,18 +928,18 @@ func _apply_time() -> void:
 		env.background_color = Color("#14121c")
 		env.fog_enabled = false
 		# 室内的光主要靠窗外漫进来，太阳只从窗洞里照进几块
-		env.ambient_light_energy = [1.08, 0.95, 0.85][state.slot]
-	if state.slot == 2 and not outdoor:
+		env.ambient_light_energy = [1.08, 0.95, 0.85][slot]
+	if slot == 2 and not outdoor:
 		# 晚上在室内：开着灯，只暖一点点。人和墙用的是同一份环境光，太黄了皮肤会发橙
 		env.ambient_light_color = Color("#f3e9de")
 		pal[6] = Color("#7c766f")
 	# 室外太阳直接晒到，柔光只留一点点，不然皮肤会过曝
-	var key: Color = pal[6].srgb_to_linear() * (0.15 if outdoor and state.slot < 2 else 1.0)
+	var key: Color = pal[6].srgb_to_linear() * (0.15 if outdoor and slot < 2 else 1.0)
 	RenderingServer.global_shader_parameter_set("key_light", Vector3(key.r, key.g, key.b))
 	for l in lamps:
 		l.queue_free()
 	lamps.clear()
-	if state.slot == 2:
+	if slot == 2:
 		for pos in place.get_meta("lamps").slice(0, 4):
 			var o := OmniLight3D.new()
 			o.light_color = Color("#ffe6c8")
@@ -1349,6 +1368,13 @@ func run_command(name: String, args: Array) -> void:
 			await ui.fade(false)
 		"音乐":
 			music.play(args[0] if args else "")
+		"地点":   # 一个事件中途换地方（前面先 > 黑屏）：搭好新地图，事件里的人跟过去，音乐不换
+			var track: String = music.current
+			enter(Cast.place_id(args[0]))
+			music.play(track)
+			_stage(_event)
+			for who in people:
+				people[who].body.visible = who in _event.cast
 		"操控":
 			await _pilot(Cast.person_id(args[0]), _where(args[1]))
 		"镜头":
@@ -1381,6 +1407,7 @@ func run_command(name: String, args: Array) -> void:
 				_finish_walks()
 		"看":   # 站着的人转身；坐着、靠着、写字的人转头
 			var look := _look(Cast.person_id(args[0]))
+			_gaze[Cast.person_id(args[0])] = _where(args[1])
 			if look.can_turn():
 				look.head_toward(null)
 				look.turn_to(_where(args[1]))
@@ -1410,6 +1437,13 @@ func run_command(name: String, args: Array) -> void:
 			_look(Cast.person_id(args[0])).mood(args[1])
 		"烟花":
 			_fireworks(args[0])
+		"天色":   # 剧情里天黑下来（等了很久）：白天 / 傍晚 / 晚上，播完换回这个时段本来的光
+			_apply_time(["白天", "傍晚", "晚上"].find(args[0]))
+		"灯":   # 地图上能开关的那盏灯（纸板灯塔的塔顶、听雨家的窗）：亮 / 灭
+			var lamp: Dictionary = place.get_meta("switch", {})
+			if not lamp.is_empty():
+				lamp.mesh.material_override = lamp.on if args[0] == "亮" else lamp.off
+				lamp.light.visible = args[0] == "亮"
 		"特写":
 			var who := Cast.person_id(args[0])
 			_fixed_shot = true
@@ -1419,7 +1453,10 @@ func run_command(name: String, args: Array) -> void:
 			var who := Cast.person_id(args[0])
 			_fixed_shot = true
 			_framed = []
-			rig.back_shot(_body(who), _look(who).top(), _look(who).facing(), args.size() > 1 and args[1] == "仰拍")
+			var up: bool = args.size() > 1 and args[1] == "仰拍"
+			# 仰拍：刚 > 看 过的那个地方比 TA 高（楼上的窗、楼梯上面的平台），就直接对着那儿一个人胸口的高度（位置记的是脚站的地方）
+			var aim = _gaze[who] + Vector3.UP * 1.3 if up and _gaze.has(who) and _gaze[who].y > _body(who).global_position.y + 1.0 else null
+			rig.back_shot(_body(who), _look(who).top(), _look(who).facing(), up, aim)
 		"双人":
 			_fixed_shot = true
 			var a := Cast.person_id(args[0])
@@ -1471,7 +1508,7 @@ func _pilot(who: String, to: Vector3) -> void:
 		var stay := Person.new()
 		stay.setup("me", font, _outfit("me"))
 		place.add_child(stay)
-		stay.position = Vector3(player.position.x, 0, player.position.z)
+		stay.position = player.position   # 站在楼梯上的话，留在楼梯上
 		stay.rotation.y = me.rotation.y
 		stay.take(me._item_name)
 	_set_me_model(who, _outfit(who))
@@ -1505,7 +1542,7 @@ func _pilot(who: String, to: Vector3) -> void:
 	for b in ghosts:
 		b.collision_layer = 2
 	player.velocity = Vector3.ZERO
-	npc.body.position = Vector3(player.position.x, 0, player.position.z)
+	npc.body.position = player.position   # 走到楼梯上、平台上的，留在那个高度
 	npc.look.rotation.y = me.rotation.y
 	npc.look.velocity_hint = Vector3.ZERO
 	npc.body.visible = true
@@ -1539,6 +1576,7 @@ func _fireworks(what: String) -> void:
 
 # ---------- 过场走位 ----------
 var _sparks: Node
+var _event: Dictionary   # 正在播的事件（> 地点 换了地方以后，把事件里的人请过去）
 var _walks := {}   # 正在走的人 -> 终点
 
 
