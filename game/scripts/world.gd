@@ -135,6 +135,7 @@ func object_event(obj: String, map: String):
 
 # ---------- 谁在哪 ----------
 # 一个人同一时刻只出现在一处。先排有剧情的同行事件（文件里的顺序先到先得），再按日程。
+# 例外：日程里写了天数的行（群里、短信里说了 TA 那天在哪）比剧情优先，TA 一定在那儿，别处的剧情留到以后。
 # 返回 { 地图: [{who, ev}] }，ev 是此处能触发的剧情（没有就是 null）。
 func placement() -> Dictionary:
 	var by_map := {}
@@ -144,6 +145,9 @@ func placement() -> Dictionary:
 			continue
 		var who: String = e.cast[0]
 		if used.has(who) or not place_open(e.map) or not available(e, e.map):
+			continue
+		var row = _schedule_row(who)
+		if row != null and row.pinned and row.place != e.map:
 			continue
 		used[who] = true
 		by_map.get_or_add(e.map, []).append({"who": who, "ev": e})
@@ -157,12 +161,22 @@ func placement() -> Dictionary:
 
 
 func scheduled_place(who: String) -> String:
+	var row = _schedule_row(who)
+	return row.place if row != null else ""
+
+
+# 日程里对上现在（时段、星期、天数）的那一行：写了天数的行先算，再按顺序找第一条；没有就是 null
+func _schedule_row(who: String):
 	var left: int = state.left()
+	var first = null
 	for row in story.schedule:
 		if row.who == who and row.slot == state.slot and (row.days.is_empty() or state.weekday() in row.days) \
 				and left <= row.from and left >= row.to:
-			return row.place
-	return ""
+			if row.pinned:
+				return row
+			if first == null:
+				first = row
+	return first
 
 
 # ---------- 闲聊和同行 ----------

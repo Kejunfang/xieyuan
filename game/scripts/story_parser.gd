@@ -8,7 +8,7 @@ const TYPES := ["固定", "同行", "偶发", "闲聊", "日常", "短信", "邀
 
 var events: Array = []         # 按文件里的顺序
 var by_id: Dictionary = {}
-var schedule: Array = []       # [{who, slot, place, days, from, to}]
+var schedule: Array = []       # [{who, slot, place, days, from, to, pinned}]  pinned：写了天数（那几天 TA 一定在那）
 var errors: Array = []         # "文件:行: 说明"
 
 var _file := ""
@@ -76,6 +76,7 @@ func parse_schedule(text: String, file := "日程.txt") -> void:
 		var days := []
 		var from := 30
 		var to := 1
+		var pinned := false
 		for d in parts.slice(3):
 			var kv := _split_colon(d)
 			if kv.size() == 2 and kv[0] == "天数":   # 只在这几天（倒数第几天），比如群里说了周野那天下午在商场
@@ -84,12 +85,13 @@ func parse_schedule(text: String, file := "日程.txt") -> void:
 				to = int(r[1]) if r.size() > 1 else from
 				if from < to or to < 1 or from > 30:
 					_err(n, "天数写成 天数:18 或 天数:18-16（从大到小，倒数第几天）")
+				pinned = true
 				continue
 			var w := Cast.weekdays(d)
 			if w.is_empty():
 				_err(n, "不认识的星期：" + d)
 			days.append_array(w)
-		schedule.append({"who": who, "slot": slot, "place": place, "days": days, "from": from, "to": to})
+		schedule.append({"who": who, "slot": slot, "place": place, "days": days, "from": from, "to": to, "pinned": pinned})
 
 
 # ---------- 剧本 ----------
