@@ -2092,3 +2092,56 @@ func date_card(text: String) -> void:
 	tw.tween_property(l, "modulate:a", 0.0, 0.5)
 	await tw.finished
 	l.queue_free()
+
+
+# 新的开始以后的开场字卡（story/开场.txt）：黑底，上面一行粗的标题，下面是正文。
+# 点一下（或空格）翻到下一张，右上角"跳过"全跳过。播完屏幕是黑的（_fade 盖着），接着由 start_slot 亮起来
+func intro_cards(cards: Array) -> void:
+	var bg := ColorRect.new()
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	bg.color = Color(_fade.color, 0.0)
+	_root.add_child(bg)
+	var next := [false]
+	var all := [false]
+	bg.gui_input.connect(func(e): if e is InputEventMouseButton and e.pressed: next[0] = true)
+	_anim_skip = next
+	var skip := _button("跳过", func(): all[0] = true, 18)
+	_anchor(skip, Control.PRESET_TOP_RIGHT, Vector2(-110, 24), Vector2(86, 40))
+	bg.add_child(skip)
+	await create_tween().tween_property(bg, "color:a", 1.0, 0.4).finished
+	var w := minf(get_viewport().get_visible_rect().size.x * 0.7, 860.0)
+	for c: Dictionary in cards:
+		var box := VBoxContainer.new()
+		box.add_theme_constant_override("separation", 26)
+		var t := _label(c.title, 34, PAPER)
+		_bold(t)
+		t.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		t.custom_minimum_size.x = w
+		box.add_child(t)
+		for s: String in c.lines:
+			var l := _label(s, 24, Color(PAPER, 0.82))
+			l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			l.add_theme_constant_override("line_spacing", 10)
+			l.custom_minimum_size.x = w
+			box.add_child(l)
+		var more := _label("▼", 18, RED)   # 和对话框一样：点一下往下
+		more.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		box.add_child(more)
+		var center := CenterContainer.new()
+		center.set_anchors_preset(Control.PRESET_FULL_RECT)
+		center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		center.modulate.a = 0.0
+		center.add_child(box)
+		bg.add_child(center)
+		bg.move_child(skip, -1)
+		await create_tween().tween_property(center, "modulate:a", 1.0, 0.5).finished
+		next[0] = false   # 淡进来的时候点的不算，免得一下翻过两张
+		while not next[0] and not all[0]:
+			await get_tree().process_frame
+		await create_tween().tween_property(center, "modulate:a", 0.0, 0.3).finished
+		center.queue_free()
+		if all[0]:
+			break
+	_anim_skip = []
+	_fade.color.a = 1.0
+	bg.queue_free()

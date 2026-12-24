@@ -191,6 +191,8 @@ func title() -> void:
 			"new":
 				if can_go_on and not await ui.card("新的开始？", ["自动存档会被换成新的，手动存的档不受影响。"], [["开始", true], ["算了", false]], false):
 					continue
+				if not story.intro.is_empty():
+					await ui.intro_cards(story.intro)   # 开场字卡（story/开场.txt）
 				player.visible = true
 				ui.set_hud(true)
 				await start_slot()

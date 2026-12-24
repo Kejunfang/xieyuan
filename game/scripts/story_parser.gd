@@ -10,6 +10,7 @@ var events: Array = []         # 按文件里的顺序
 var by_id: Dictionary = {}
 var schedule: Array = []       # [{who, slot, place, days, from, to, pinned}]  pinned：写了天数（那几天 TA 一定在那）
 var errors: Array = []         # "文件:行: 说明"
+var intro: Array = []          # 开场字卡 [{title, lines}]（开场.txt）
 
 var _file := ""
 
@@ -24,6 +25,8 @@ func load_dir(dir_path: String) -> void:
 		var text := FileAccess.get_file_as_string(dir_path.path_join(f))
 		if f == "日程.txt":
 			parse_schedule(text, f)
+		elif f == "开场.txt":
+			parse_intro(text)
 		else:
 			parse_text(text, f)
 
@@ -49,6 +52,24 @@ static func _split_colon(s: String) -> Array:
 	if i < 0:
 		return []
 	return [s.substr(0, i).strip_edges(), s.substr(i + 1).strip_edges()]
+
+
+# ---------- 开场字卡 ----------
+# 一张卡一段，段和段之间空一行；第一行是标题，下面是正文
+func parse_intro(text: String) -> void:
+	var card := {}
+	for raw in text.split("\n"):
+		if raw.strip_edges() == "":
+			card = {}   # 空行：下一行开始新的一张
+			continue
+		var s := _strip_comment(raw).strip_edges()
+		if s == "":
+			continue   # 整行是注释
+		if card.is_empty():
+			card = {"title": s, "lines": []}
+			intro.append(card)
+		else:
+			card.lines.append(s)
 
 
 # ---------- 日程 ----------
