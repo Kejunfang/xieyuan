@@ -945,6 +945,9 @@ static var PLACES := {
 			{"k": "lighthouse", "x": 4.2, "z": 4.2, "y": 1.1, "s": 1.15, "days": [12, 12]},
 			{"k": "decor", "d": "audience", "x": 6.5, "z": 13.0, "w": 9.0, "n": 16, "rows": 12, "fill": 0.8, "days": [12, 12], "slots": [2]},
 			{"k": "decor", "d": "audience", "x": 17.5, "z": 13.0, "w": 9.0, "n": 16, "rows": 12, "fill": 0.8, "days": [12, 12], "slots": [2]},
+			# 毕业典礼（第 1 天早上）：台下也坐满
+			{"k": "decor", "d": "audience", "x": 6.5, "z": 13.0, "w": 9.0, "n": 16, "rows": 12, "fill": 0.8, "days": [1, 1], "slots": [0]},
+			{"k": "decor", "d": "audience", "x": 17.5, "z": 13.0, "w": 9.0, "n": 16, "rows": 12, "fill": 0.8, "days": [1, 1], "slots": [0]},
 			# 第 11 天以后：横幅撤了，只剩两串没拆的彩旗
 			{"k": "decor", "d": "flags", "x": 12, "y": 6.8, "z": 12.5, "w": 23.6, "sag": 1.1, "days": [11, 2]},
 

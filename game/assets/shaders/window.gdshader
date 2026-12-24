@@ -5,6 +5,7 @@ render_mode unshaded, shadows_disabled;
 uniform vec4 albedo : source_color = vec4(0.74, 0.85, 0.94, 1.0);   // 地平线附近的天色（main.gd 按时段设置）
 uniform vec4 sky_top : source_color = vec4(0.36, 0.62, 0.88, 1.0);
 uniform float night : hint_range(0.0, 1.0) = 0.0;
+uniform float rain : hint_range(0.0, 1.0) = 0.0;   // 下雨（main.gd 的 > 下雨 来）
 // 正在放的烟花（fireworks.gd 每帧更新）：方向、高度、大小、炸开了几秒（0 = 没有）
 uniform vec4 burst[5];
 uniform vec4 burst_color[5] : source_color;
@@ -87,6 +88,15 @@ void fragment() {
 		float lamp = step(0.8, hash(cell.x + cell.y * 31.0)) * exp(-dot(d, d) * 0.35);
 		col = mix(leaf, ground, smoothstep(-0.05, -0.09, el + 0.02 * noise(vec2(az * 6.0, 1.0)))) * haze;
 		col += vec3(1.0, 0.75, 0.4) * lamp * night * 0.5 * smoothstep(-0.07, -0.12, el);
+	}
+	// 下雨：天发灰，一道道雨丝斜着往下落
+	if (rain > 0.0) {
+		col = mix(col, vec3(dot(col, vec3(0.3, 0.59, 0.11))) * 0.8, rain * 0.65);
+		float a = atan(r.x, r.z) * 90.0 + el * 2.0;
+		float lane = floor(a);
+		float y = el * 4.0 + TIME * (5.0 + hash(lane) * 2.0) + hash(lane * 7.0) * 10.0;
+		float streak = step(0.5, hash(lane * 3.0)) * step(abs(fract(a) - 0.5), 0.07) * smoothstep(0.82, 0.9, fract(y * 0.4));
+		col = mix(col, vec3(0.86, 0.89, 0.95), streak * 0.5 * rain);
 	}
 	ALBEDO = col;
 }

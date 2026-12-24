@@ -7,14 +7,16 @@ const Toon := preload("res://scripts/toon.gd")
 const ITEMS := {
 	"关东煮": "both", "奶茶": "one", "汽水": "one", "水": "one", "饭团": "both", "麻辣烫": "both", "手机": "both", "信": "both",
 	"本子": "both", "书": "both", "摄影集": "both", "练习册": "both", "清单": "both", "卷子": "both", "零食": "both", "糖盒": "both", "颜料": "both",
-	"篮球": "both", "蛋糕": "both", "黄伞": "one", "黑伞": "one", "袋子": "one", "板擦": "one", "橡皮": "one", "保温桶": "one",
+	"篮球": "both", "蛋糕": "both", "黄伞": "one", "黑伞": "one", "蓝伞": "one", "黄伞开": "one", "黑伞开": "one", "蓝伞开": "one", "拐杖": "one", "袋子": "one", "板擦": "one", "橡皮": "one", "保温桶": "one",
 }
 # 本子和书：捧着的时候是翻开的，拎着是合上的。[封面颜色, 宽, 高, 厚]
-const BOOKS := {"本子": [Color("#8a6a4a"), 0.14, 0.2, 0.014], "书": [Color("#5c6f94"), 0.14, 0.2, 0.022],
+const BOOKS := {"本子": [Color("#5b7896"), 0.14, 0.2, 0.014],   # 蓝皮（周野的旧本子）
+	 "书": [Color("#5c6f94"), 0.14, 0.2, 0.022],
 	"摄影集": [Color("#2f6f9a"), 0.22, 0.24, 0.02], "练习册": [Color("#c9473d"), 0.19, 0.26, 0.014]}
 const PAPER := Color("#fbfaf5")
 # 单手握着的杯子、瓶子：握在杯身中间，杯子中心离手心多远（差不多是半径）
 const CUPS := {"奶茶": 0.045, "汽水": 0.036, "水": 0.035}
+const UMBRELLAS := {"黄伞": Color("#f0cf57"), "黑伞": Color("#2a2d38"), "蓝伞": Color("#4a6fa5")}
 
 
 # 这样东西最低的地方在原点下面多少（托在手上时，底下贴着手）
@@ -119,11 +121,31 @@ static func build(id: String) -> Node3D:
 				_tube(root, Vector3((i - 2) * 0.03, 0.01 * (i % 2) + 0.062, 0.01 * (i % 2)), 0.007, 0.007, 0.016, PAPER)
 		"篮球":
 			_ball(root, Vector3(0, 0.02, 0.07), 0.118, Color("#d9742f"))
-		"黄伞", "黑伞":
-			var c := Color("#f0cf57") if id == "黄伞" else Color("#2a2d38")
+		"黄伞", "黑伞", "蓝伞":
+			var c: Color = UMBRELLAS[id]
 			_tube(root, Vector3.ZERO, 0.011, 0.011, 0.1, Color("#b98a5a"))
 			_tube(root, Vector3(0, -0.29, 0), 0.01, 0.034, 0.48, c)
 			_tube(root, Vector3(0, -0.55, 0), 0.004, 0.006, 0.06, Color("#8a8f9c"))
+		"黄伞开", "黑伞开", "蓝伞开":   # 撑开的：伞柄往上，伞面在头顶
+			var c: Color = UMBRELLAS[id.trim_suffix("开")]
+			_tube(root, Vector3.ZERO, 0.011, 0.011, 0.1, Color("#b98a5a"))
+			_tube(root, Vector3(0, 0.55, 0), 0.006, 0.006, 1.0, Color("#8a8f9c"))
+			for part in [[0.54, 0.46, 0.06, 1.03], [0.46, 0.05, 0.17, 1.145]]:   # 伞面：八片，外圈往下垂一点
+				var m := CylinderMesh.new()
+				m.bottom_radius = part[0]
+				m.top_radius = part[1]
+				m.height = part[2]
+				m.radial_segments = 8
+				m.rings = 0
+				_put(root, m, Vector3(0, part[3], 0), c)
+			_tube(root, Vector3(0, 1.25, 0), 0.006, 0.004, 0.06, Color("#8a8f9c"))
+		"拐杖":   # 医院借的铝拐：手握在横把上，拐头着地，上面一截托着小臂
+			_box(root, Vector3(0.03, 0.03, 0.11), Vector3.ZERO, Color("#3a3d45"))
+			_tube(root, Vector3(0, -0.42, 0), 0.012, 0.012, 0.84, Color("#c4c9d1"))
+			_tube(root, Vector3(0, -0.85, 0), 0.018, 0.016, 0.04, Color("#2a2d33"))
+			_tube(root, Vector3(0, 0.1, -0.03), 0.011, 0.011, 0.2, Color("#c4c9d1"))
+			_box(root, Vector3(0.07, 0.06, 0.03), Vector3(0, 0.21, -0.05), Color("#3a3d45"))
+			_box(root, Vector3(0.026, 0.04, 0.002), Vector3(0, -0.2, 0.013), PAPER)   # "三楼骨科"的标签
 		"袋子":
 			_box(root, Vector3(0.17, 0.2, 0.1), Vector3(0, -0.22, 0), Color("#f3f5f2"))
 			for s in [-1, 1]:

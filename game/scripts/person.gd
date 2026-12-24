@@ -253,7 +253,15 @@ func _place_item() -> void:
 	var at := _palm("R")
 	var tilt := 0.0
 	var both: bool = Items.ITEMS[_item_name] == "both"
-	if held or (both and _cur != "sit_desk"):
+	if _item_name == "拐杖" and _cur.begins_with("sit"):
+		# 坐下了拐杖不能还挂在手上（会戳进地里）：立在右腿边，上头往身上靠一点
+		tilt = -0.12
+		at = global_position + global_basis * Vector3(-0.3, 0.86, 0.38)
+	elif _item_name.ends_with("伞开"):
+		# 撑着的伞往右后方歪一点（靠着肩膀）：伞杆不穿过脸，伞面也不挡脸
+		_item.global_transform = Transform3D(global_basis.orthonormalized() * Basis(Vector3.BACK, 0.22) * Basis(Vector3.RIGHT, -0.12), at)
+		return
+	elif held or (both and _cur != "sit_desk"):
 		# 两只手捧着就托在两手中间；靠着、走路这些别的姿势，就托在右手上
 		var base := (at + _palm("L")) / 2 if held else at
 		tilt = 0.9 if flat else 0.0

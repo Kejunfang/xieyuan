@@ -368,6 +368,7 @@ func finish() -> void:
 
 # 结局播完以后的尾声（剧本 类型：尾声）：满足条件的按文件顺序一段段播，每段前先是一张日期卡
 func _play_epilogues() -> void:
+	_after_school = true   # 尾声都在毕业以后：谁都不穿校服了
 	for ev in world.epilogues():
 		await ui.fade(true, 0.4)
 		await ui.date_card(ev.date)
@@ -386,9 +387,11 @@ func _play_epilogues() -> void:
 		ui.fade(false, 0.6)
 		await world.run(ev, self)
 		_finish_walks()
+		_set_rain(false)
 		ui.hide_dialog()
 		_end_talk()
 		ui.cinema(false)
+	_after_school = false
 
 
 # ---------- 时段 ----------
@@ -554,6 +557,7 @@ func run_event(ev: Dictionary, spends: bool, caption := "") -> void:
 		rig.end_shot()
 	await world.run(ev, self)
 	_finish_walks()
+	_set_rain(false)
 	ui.hide_dialog()
 	state.pending = ""
 	if state.has_flag("结局"):
@@ -809,9 +813,12 @@ func _spawn(who: String, at: Vector2, ev) -> void:
 
 
 # 在学校穿校服；上学日白天在外面也还没换下来；周末、放学回家以后穿便服（<id>_casual.glb）
+var _after_school := false   # 播尾声的时候（毕业以后）
 func _outfit(id: String) -> String:
 	if id.begins_with("extra:"):
 		return Cast.MODELED[id.substr(6)]   # 有模型的配角只有一套衣服
+	if _after_school:
+		return id + "_casual"
 	var uniform: bool = state.loc in SCHOOL or (state.weekday() < 5 and state.slot < 2)
 	return id if uniform else id + "_casual"
 
@@ -971,6 +978,7 @@ func _apply_time(slot := -1) -> void:
 			o.position = pos
 			place.add_child(o)
 			lamps.append(o)
+	_place_rain()   # 换了地方、换了天色，雨照样下（没在下雨就把窗上的雨丝擦掉）
 
 
 # 转折那首只放一遍的曲子放完了：在自由走动就换回这里的音乐，还在剧情里就接一首安静的。
@@ -1461,6 +1469,8 @@ func run_command(name: String, args: Array) -> void:
 			_look(Cast.person_id(args[0])).mood(args[1])
 		"烟花":
 			_fireworks(args[0])
+		"下雨":   # 来 / 停
+			_set_rain(args[0] == "来")
 		"罚球":   # 小游戏：投 N 个，进了六成以上记 shotGood，剧本用 ? 有 shotGood 接着说
 			ui.hide_dialog()
 			var shots := int(args[0]) if args else 10
@@ -1604,6 +1614,55 @@ func _fireworks(what: String) -> void:
 		place.add_child(_sparks)
 	if what == "最后":
 		_sparks.last()
+
+
+# 下雨：室外整张地图都下；室内的窗玻璃上画雨丝（窗外是画上去的景，粒子透不过去），太阳也照不进来了
+var _rain: CPUParticles3D
+var _raining := false
+
+
+func _set_rain(on: bool) -> void:
+	if on or _raining:
+		_raining = on
+		_apply_time(_sky)   # 光和雨都由它摆
+
+
+func _place_rain() -> void:
+	if is_instance_valid(_rain):
+		_rain.queue_free()
+	_rain = null
+	PlaceBuilder.glass.set_shader_parameter("rain", 1.0 if _raining else 0.0)
+	if not _raining:
+		return
+	var data: Dictionary = Places.PLACES[state.loc]
+	if not data.get("outdoor", false):
+		sun.light_energy = 0.0
+		return
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.albedo_color = Color(0.82, 0.87, 0.95, 0.4)
+	mat.billboard_mode = BaseMaterial3D.BILLBOARD_FIXED_Y
+	mat.billboard_keep_scale = true
+	var drop := QuadMesh.new()
+	drop.size = Vector2(0.015, 0.4)
+	drop.material = mat
+	var size: Vector2 = data.size
+	var r := CPUParticles3D.new()
+	r.mesh = drop
+	r.lifetime = 0.75
+	r.preprocess = 1.0
+	r.local_coords = false
+	r.direction = Vector3(0.04, -1, 0)
+	r.spread = 2.0
+	r.initial_velocity_min = 9.0
+	r.initial_velocity_max = 11.0
+	r.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	r.emission_box_extents = Vector3(size.x / 2 + 3.0, 0.5, size.y / 2 + 3.0)
+	r.amount = mini(int(r.emission_box_extents.x * r.emission_box_extents.z * 14.0), 6000)   # 一平方米三四滴
+	r.position = Vector3(size.x / 2, 7.5, size.y / 2)
+	place.add_child(r)
+	_rain = r
 
 
 # ---------- 过场走位 ----------
@@ -2013,6 +2072,7 @@ func _screenshot_event(id: String, dir: String) -> void:
 	var ev: Dictionary = story.by_id[id]
 	state.day = 30 - ev.from
 	state.slot = ev.slots[0]
+	_after_school = ev.type == "尾声"
 	GameState.save_path = "user://shots_save.json"
 	enter(world.default_place())
 	var over := [false]
