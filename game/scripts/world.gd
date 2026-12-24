@@ -125,6 +125,13 @@ func date_due():
 	return null
 
 
+# 过了日子还没赴的约（同一个时段答应了两个，只去了先答应的那个）：新的一天开始时清掉，返回清掉的
+func drop_missed_dates() -> Array:
+	var missed: Array = state.dates.filter(func(id): return state.left() < story.by_id[id].to)
+	state.dates = state.dates.filter(func(id): return id not in missed)
+	return missed
+
+
 # 查看物件触发的事件（不是偶发的那种）
 func object_event(obj: String, map: String):
 	for e in story.events:
@@ -259,6 +266,9 @@ func _nodes(nodes: Array, ev: Dictionary, presenter) -> void:
 				var texts := []
 				for o in node.options:
 					texts.append(o.text)
+				var clash := _clash_note(node.options)
+				if clash != "":
+					await presenter.show_line("", "", clash)
 				var i: int = await presenter.show_choices(texts)
 				var opt: Dictionary = node.options[i]
 				apply_fx(opt.fx, ev, presenter)
@@ -268,6 +278,22 @@ func _nodes(nodes: Array, ev: Dictionary, presenter) -> void:
 					await _nodes(node.body, ev, presenter)
 			"cmd":
 				await presenter.run_command(node.name, node.args)
+
+
+# 回短信的选项里有赴约，而那个时段已经答应了别人：回复之前先提示一句。还是可以答应，到时候只去先答应的那个
+func _clash_note(options: Array) -> String:
+	for o in options:
+		for e in o.fx:
+			if e.op != "date":
+				continue
+			var a: Dictionary = story.by_id[e.name]
+			for id in state.dates:
+				var b: Dictionary = story.by_id[id]
+				# 两个约重叠、又还没过去的日子：倒数第 last 天到第 maxi(a.to, b.to) 天
+				var last: int = mini(mini(a.from, b.from), state.left())
+				if id != e.name and a.slots.any(func(s): return s in b.slots) and last >= maxi(a.to, b.to):
+					return "提示：那个时段你已经答应了%s。" % "和".join(PackedStringArray(b.cast.map(Cast.short_name)))
+	return ""
 
 
 func check(cond: Dictionary) -> bool:

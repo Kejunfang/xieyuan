@@ -539,8 +539,17 @@ static func decor(b, root: Node3D, p: Dictionary, rng: RandomNumberGenerator) ->
 					var at_ := Vector3(-p.w / 2 + (i + 0.5) * step, 0, row * p.get("gap", 1.0))
 					var shirt := WHITE if rng.randf() < 0.45 else Color("#2f3a55")
 					put.call(Vector3(0.34, 0.44, 0.2), at_ + Vector3(0, 0.72, 0.02), shirt)
-					put.call(Vector3(0.19, 0.22, 0.2), at_ + Vector3(0, 1.08, 0.0), Color("#e8c8ad"))
-					put.call(Vector3(0.21, 0.12, 0.24), at_ + Vector3(0, 1.17, 0.0), Color("#2b2a30"))   # 头发比脑袋前后都大一圈：后脑勺和脑袋贴在同一个面上会一闪一闪
+					# 脑袋和头发都用两三块错开的方块拼，轮廓是圆的，从后面看不像一块砖。
+					# 每块的面都不和别的块贴在同一个平面上，不然会一闪一闪
+					var skin := Color("#e8c8ad")
+					var hair := Color("#2b2a30")
+					put.call(Vector3(0.17, 0.22, 0.18), at_ + Vector3(0, 1.08, 0.0), skin)
+					put.call(Vector3(0.2, 0.15, 0.2), at_ + Vector3(0, 1.07, 0.0), skin)
+					put.call(Vector3(0.19, 0.08, 0.22), at_ + Vector3(0, 1.17, 0.0), hair)
+					put.call(Vector3(0.15, 0.05, 0.17), at_ + Vector3(0, 1.22, -0.01), hair)
+					put.call(Vector3(0.21, 0.15, 0.06), at_ + Vector3(0, 1.115, -0.085), hair)
+					if rng.randf() < 0.4:   # 长头发
+						put.call(Vector3(0.19, 0.22, 0.05), at_ + Vector3(0, 0.95, -0.095), hair)
 		"claw":      # 娃娃机
 			put.call(Vector3(0.86, 1.95, 0.6), Vector3(0, 0.975, 0), p.c, true)
 			put.call(Vector3(0.72, 0.85, 0.02), Vector3(0, 1.32, 0.3), Color("#fdf3ee"), false, 0.4)

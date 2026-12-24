@@ -72,7 +72,7 @@ func setup(id: String, font: Font, model_id := "") -> void:
 	_skel.add_child(_head)
 	_head.setup(_skel, self)
 	# 手里的东西等骨架全算完（转头也拧过了）再放，才跟得上手
-	_skel.skeleton_updated.connect(func(): if _item: _place_item())
+	_skel.skeleton_updated.connect(func(): if _item and is_inside_tree(): _place_item())   # 不在场景树里时算不了世界坐标
 	for n in ["idle", "walk", "run", "talk", "sit_desk", "sit_back", "sit_hold", "hold"] + POSES.values():
 		if _anim and _anim.has_animation(n):
 			_anim.get_animation(n).loop_mode = Animation.LOOP_LINEAR

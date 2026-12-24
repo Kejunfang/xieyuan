@@ -615,6 +615,7 @@ func _bots(story, runs: int) -> void:
 		var world = World.new(story, state)
 		world.rng.seed = r
 		var bot := Bot.new(world.rng)
+		var clashed := {}
 		var guard := 0
 		while not world.is_last_day_over() and guard < 1000:
 			guard += 1
@@ -644,8 +645,14 @@ func _bots(story, runs: int) -> void:
 			# 答应了的约：到时间直接去，这个时段就用掉了
 			var date = null if slot_over else world.date_due()
 			if date:
+				for id in state.dates:   # 同一个时段还答应了别的约：那个是撞约错过的，不算剧本的错
+					if id != date.id and world.available(story.by_id[id]):
+						clashed[id] = true
 				events_seen[date.id] = true
 				await world.run(date, bot)
+				if state.has_flag("到晚上"):   # 一整天在外面，下午也过去了
+					state.flags.erase("到晚上")
+					state.slot = maxi(state.slot, 1)
 			# 随便逛几下：去个地方，和在场的某人聊天，有时一起度过
 			var spent := false
 			for step in (0 if date or slot_over else 4):
@@ -679,6 +686,8 @@ func _bots(story, runs: int) -> void:
 			if state.slot > 2:
 				state.slot = 0
 				state.day += 1
+				for id in world.drop_missed_dates():
+					_ok(clashed.has(id), "第 %d 遍：答应了 %s，可是到时间了一次也没去成（不是撞约）" % [r, id])
 		_ok(guard < 1000, "第 %d 遍卡住了" % r)
 		_ok(state.dates.is_empty(), "第 %d 遍：答应了却没赴的约 %s" % [r, state.dates])
 		if world.is_last_day_over():

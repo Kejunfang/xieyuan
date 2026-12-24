@@ -145,6 +145,11 @@ static func build(map: String, font: Font, left := 0, slot := 0) -> Node3D:
 				if p.get("sky", false):
 					b.add_glass(bs, xf)   # 窗外很远的天：用窗玻璃那一套画天空和远处的楼
 					continue
+				if p.get("clear", false):
+					# 店面的玻璃：看得穿。碰撞放在 fence 上：只挡玩家角色，镜头挑机位时不算挡脸（隔着玻璃拍里面的人）
+					b.add_clear(bs, xf)
+					_shape(fence, Vector3(fp.size.x, bs.y, fp.size.y), Vector3(fp.get_center().x, y + bs.y / 2, fp.get_center().y))
+					continue
 				b.box_x(bs, xf, p.c, true, p.get("glow", 0.0))
 				if p.get("stripes", false):
 					# 白条要比底板高出一截，顶面一样高会互相抢着显示、一闪一闪

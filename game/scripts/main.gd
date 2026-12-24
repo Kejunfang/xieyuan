@@ -193,7 +193,7 @@ func title() -> void:
 			"new":
 				if can_go_on and not await ui.card("新的开始？", ["自动存档会被换成新的，手动存的档不受影响。"], [["开始", true], ["算了", false]], false):
 					continue
-				if not story.intro.is_empty():
+				if not story.intro.is_empty() and not autoplay:   # 自动试玩点不了字卡
 					await ui.intro_cards(story.intro)   # 开场字卡（story/开场.txt）
 				player.visible = true
 				ui.set_hud(true)
@@ -492,6 +492,7 @@ func end_slot() -> void:
 	if next_day:
 		state.slot = 0
 		state.day += 1
+		world.drop_missed_dates()
 	if world.is_last_day_over():
 		await finish()
 		return
@@ -549,6 +550,10 @@ func run_event(ev: Dictionary, spends: bool, caption := "") -> void:
 		return
 	if state.has_flag("结束时段"):   # 剧本写了 [标记 结束时段]：这个时段到此为止
 		state.flags.erase("结束时段")
+		spends = true
+	if state.has_flag("到晚上"):   # [标记 到晚上]：在外面待了一整天（骑车去海边），下午也跟着过去
+		state.flags.erase("到晚上")
+		state.slot = maxi(state.slot, 1)
 		spends = true
 	state.save()
 	if spends:
