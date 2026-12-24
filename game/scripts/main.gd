@@ -184,7 +184,9 @@ func title() -> void:
 		buttons.append(["设置", "settings"])
 		if OS.has_feature("pc"):
 			buttons.append(["退出", "quit"])
-		match await ui.card("毕业前三十天", ["（暂定名）"], buttons):
+		# 网页版存在浏览器里：无痕模式之类存不住的时候说一声，免得关掉页面才发现进度没了
+		var lines := ["（暂定名）"] if OS.is_userfs_persistent() else ["（暂定名）", "这个浏览器存不了档（可能开着无痕模式），关掉页面进度就没了。"]
+		match await ui.card("毕业前三十天", lines, buttons):
 			"go_on":
 				await _resume(old)
 				return
@@ -292,7 +294,7 @@ func _pick_save(shot: Image) -> bool:
 	state.save(GameState.slot_path(n))
 	shot.resize(256, 144, Image.INTERPOLATE_BILINEAR)
 	shot.save_png(GameState.thumb_path(n))
-	ui.toast("存好了：存档 %d" % n)
+	ui.toast("存好了：存档 %d" % n if OS.is_userfs_persistent() else "这个浏览器存不了档，关掉页面就没了")
 	return true
 
 
@@ -1662,6 +1664,8 @@ func _start_guide() -> void:
 
 # 做了某件事。正好是现在这一步的话马上记进存档：时段接着就要结束（一起度过、结束时段），来不及等 _update_guide
 func _guide_mark(key: String) -> void:
+	if key == "talk" and _guide_at >= 0 and GUIDE[_guide_at][0] == "time":
+		key = "time"   # 最后一步讲时段：找人聊过天（一起度过也算）就算学会了，不一定要按 T
 	_guide_did[key] = true
 	if _guide_at >= 0 and GUIDE[_guide_at][0] == key:
 		state.guide = _guide_at + 1

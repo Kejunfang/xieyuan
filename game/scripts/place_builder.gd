@@ -888,7 +888,7 @@ static func _lighthouse(b: Batch, root: Node3D, p: Dictionary) -> void:
 	roof.rotation.z = 0.14   # 歪的
 	var light := OmniLight3D.new()
 	light.light_color = Color("#fff2cc")
-	light.light_energy = 1.6
+	light.light_energy = 0.25   # 只是一盏自行车灯：再亮，站在灯塔旁边的人脸就白成一片了
 	light.omni_range = 7.0
 	light.position = o + Vector3(0, 2.3, 0) * s
 	light.visible = false

@@ -271,6 +271,16 @@ static var PLACES := {
 			{"m": "student_f", "x": 8.1, "z": 3.45, "r": 180, "sit": true},
 			{"m": "student_m", "x": 6.4, "z": 7.9, "r": -60},
 		],
+		"crowds": {
+			# 三模：这间教室当考场，一人一张桌子（"我"坐自己的座位）
+			"考试": [
+				{"m": "student_m", "x": 1.9, "z": 3.45, "r": 180, "sit": true}, {"m": "student_f", "x": 3.3, "z": 3.45, "r": 180, "sit": true},
+				{"m": "student_m", "x": 6.7, "z": 3.45, "r": 180, "sit": true}, {"m": "student_f", "x": 8.1, "z": 3.45, "r": 180, "sit": true},
+				{"m": "student_m", "x": 3.3, "z": 4.75, "r": 180, "sit": true}, {"m": "student_f", "x": 6.7, "z": 4.75, "r": 180, "sit": true},
+				{"m": "student_f", "x": 1.9, "z": 6.05, "r": 180, "sit": true}, {"m": "student_m", "x": 8.1, "z": 6.05, "r": 180, "sit": true},
+				{"m": "student_f", "x": 6.7, "z": 7.35, "r": 180, "sit": true},
+			],
+		},
 	},
 	"corridor": {
 		"size": Vector2(30, 4.6), "wall_h": 3.0, "floor": Color("#dcd8cf"), "floor_tex": "terrazzo",

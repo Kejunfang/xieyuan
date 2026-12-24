@@ -71,6 +71,8 @@ func setup(id: String, font: Font, model_id := "") -> void:
 	_head = HeadTurn.new()
 	_skel.add_child(_head)
 	_head.setup(_skel, self)
+	# 手里的东西等骨架全算完（转头也拧过了）再放，才跟得上手
+	_skel.skeleton_updated.connect(func(): if _item: _place_item())
 	for n in ["idle", "walk", "run", "talk", "sit_desk", "sit_back", "sit_hold", "hold"] + POSES.values():
 		if _anim and _anim.has_animation(n):
 			_anim.get_animation(n).loop_mode = Animation.LOOP_LINEAR
@@ -329,5 +331,3 @@ func _process(delta: float) -> void:
 			_expr = "normal"
 	if _morph:
 		_blend_face(delta, 1.0 if _blinking > 0 else 0.0, 1.0 if talking and fmod(_mouth, 0.24) < 0.12 else 0.0)
-	if _item:
-		_place_item()

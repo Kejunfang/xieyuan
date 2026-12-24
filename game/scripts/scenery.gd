@@ -540,7 +540,7 @@ static func decor(b, root: Node3D, p: Dictionary, rng: RandomNumberGenerator) ->
 					var shirt := WHITE if rng.randf() < 0.45 else Color("#2f3a55")
 					put.call(Vector3(0.34, 0.44, 0.2), at_ + Vector3(0, 0.72, 0.02), shirt)
 					put.call(Vector3(0.19, 0.22, 0.2), at_ + Vector3(0, 1.08, 0.0), Color("#e8c8ad"))
-					put.call(Vector3(0.21, 0.12, 0.22), at_ + Vector3(0, 1.17, 0.01), Color("#2b2a30"))
+					put.call(Vector3(0.21, 0.12, 0.24), at_ + Vector3(0, 1.17, 0.0), Color("#2b2a30"))   # 头发比脑袋前后都大一圈：后脑勺和脑袋贴在同一个面上会一闪一闪
 		"claw":      # 娃娃机
 			put.call(Vector3(0.86, 1.95, 0.6), Vector3(0, 0.975, 0), p.c, true)
 			put.call(Vector3(0.72, 0.85, 0.02), Vector3(0, 1.32, 0.3), Color("#fdf3ee"), false, 0.4)

@@ -1738,11 +1738,12 @@ func slots(heading: String, entries: Array, saving: bool) -> int:
 	var t := _label(heading, 36, INK)
 	_bold(t, 0.9)
 	head.add_child(t)
-	var hint := _label("点一个格子%s，或用方向键选、回车确定" % ("存进去" if saving else "读档"), 16, INK_DIM)
+	var touch := DisplayServer.is_touchscreen_available()   # 手机上没有方向键和 Esc，不提
+	var hint := _label("点一个格子%s%s" % ["存进去" if saving else "读档", "" if touch else "，或用方向键选、回车确定"], 16, INK_DIM)
 	hint.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(hint)
-	head.add_child(_button("返回 Esc", func(): _slots_done.emit(-1), 17))
+	head.add_child(_button("返回" if touch else "返回 Esc", func(): _slots_done.emit(-1), 17))
 	var grid := GridContainer.new()
 	grid.columns = 2
 	grid.add_theme_constant_override("h_separation", 18)
