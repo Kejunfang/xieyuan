@@ -53,7 +53,21 @@ var last_line := ["", ""]
 static var boot := ""
 
 
+# 游戏原来叫《毕业前三十天》，电脑版的存档放在按名字起的文件夹里。改名以后第一次打开，把旧存档和设置搬过来
+func _move_old_saves() -> void:
+	var old := OS.get_data_dir().path_join("Godot/app_userdata/毕业前三十天")
+	var now := OS.get_user_data_dir()
+	var mark := now.path_join("moved_old_saves")   # 只搬一次：不然玩家删掉的存档下次打开又被搬回来
+	if not OS.has_feature("pc") or old == now or not DirAccess.dir_exists_absolute(old) or FileAccess.file_exists(mark):
+		return
+	for f in DirAccess.get_files_at(old):
+		if (f.ends_with(".json") or f.ends_with(".png") or f == "settings.cfg") and not FileAccess.file_exists(now.path_join(f)):
+			DirAccess.copy_absolute(old.path_join(f), now.path_join(f))
+	FileAccess.open(mark, FileAccess.WRITE)
+
+
 func _ready() -> void:
+	_move_old_saves()
 	Settings.load_cfg()
 	font = load("res://assets/fonts/NotoSansSC-Game.otf")
 	story = Parser.new()
@@ -185,8 +199,8 @@ func title() -> void:
 		if OS.has_feature("pc"):
 			buttons.append(["退出", "quit"])
 		# 网页版存在浏览器里：无痕模式之类存不住的时候说一声，免得关掉页面才发现进度没了
-		var lines := ["（暂定名）"] if OS.is_userfs_persistent() else ["（暂定名）", "这个浏览器存不了档（可能开着无痕模式），关掉页面进度就没了。"]
-		match await ui.card("毕业前三十天", lines, buttons):
+		var lines := [] if OS.is_userfs_persistent() else ["这个浏览器存不了档（可能开着无痕模式），关掉页面进度就没了。"]
+		match await ui.card("斜缘", lines, buttons):
 			"go_on":
 				await _resume(old)
 				return
@@ -348,7 +362,7 @@ func finish() -> void:
 		print("自动试玩结束：", lines, " 事件 ", state.done.size(), " 个")
 		get_tree().quit()
 		return
-	await ui.card("毕业前三十天", lines, [["回到标题", 1]])
+	await ui.card("斜缘", lines, [["回到标题", 1]])
 	title()
 
 
@@ -1871,7 +1885,7 @@ func _screenshot_menus(dir: String) -> void:
 	enter("classroom")
 	_wide_shot()
 	await wait.call(0.6)
-	ui.card("毕业前三十天", ["（暂定名）"], [["继续游戏", 0], ["新的开始", 1], ["读取存档", 2], ["设置", 3], ["退出", 4]])
+	ui.card("斜缘", [], [["继续游戏", 0], ["新的开始", 1], ["读取存档", 2], ["设置", 3], ["退出", 4]])
 	await wait.call(0.12)
 	await snap.call("title_enter")
 	await wait.call(0.6)
