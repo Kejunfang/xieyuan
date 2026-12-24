@@ -189,6 +189,15 @@ func _schedule_row(who: String):
 # ---------- 闲聊和同行 ----------
 func pick_chat(who: String, map: String):
 	var pool: Array = _of_type("闲聊").filter(func(e): return who in e.cast and available(e, map))
+	# 越具体的越先说：约好的提醒最先，天数越窄越靠前，一样宽的按文件顺序。兜底的那句最后才轮到
+	var order := {}
+	for i in pool.size():
+		order[pool[i].id] = i
+	var width := func(e): return -1 if not e.dated.is_empty() else e.from - e.to
+	pool.sort_custom(func(a, b):
+		var wa: int = width.call(a)
+		var wb: int = width.call(b)
+		return wa < wb or (wa == wb and order[a.id] < order[b.id]))
 	return _least_seen(pool, true)
 
 
