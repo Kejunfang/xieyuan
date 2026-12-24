@@ -1461,6 +1461,14 @@ func run_command(name: String, args: Array) -> void:
 			_look(Cast.person_id(args[0])).mood(args[1])
 		"烟花":
 			_fireworks(args[0])
+		"罚球":   # 小游戏：投 N 个，进了六成以上记 shotGood，剧本用 ? 有 shotGood 接着说
+			ui.hide_dialog()
+			var shots := int(args[0]) if args else 10
+			var made: int = await ui.free_throw(shots, _throw_ball)
+			if made * 10 >= shots * 6:
+				state.add_flag("shotGood")
+			else:
+				state.flags.erase("shotGood")
 		"天色":   # 剧情里天黑下来（等了很久）：白天 / 傍晚 / 晚上，播完换回这个时段本来的光
 			_apply_time(["白天", "傍晚", "晚上"].find(args[0]))
 		"灯":   # 地图上能开关的那盏灯（纸板灯塔的塔顶、听雨家的窗）：亮 / 灭
@@ -1610,6 +1618,38 @@ func _body(who: String) -> Node3D:
 
 func _look(who: String) -> Node3D:
 	return me if who == "me" else people[who].look
+
+
+# 罚球小游戏每投一个：手里的球飞向篮筐。good 进了；long 用力大了（不进的时候往篮板上砸，不然落在筐前面）
+func _throw_ball(good: bool, long: bool) -> void:
+	var hoop: Dictionary = {}
+	for p in Places.PLACES[state.loc].props:
+		if p.get("k", "") == "hoop" and p.get("id", "") == "hoop":
+			hoop = p
+	if hoop.is_empty():
+		return
+	var rim := Vector3(hoop.x, 0, hoop.z) + Basis(Vector3.UP, deg_to_rad(hoop.r)) * Vector3(0, 3.05, 1.18)
+	var from := player.position + Vector3(0, 1.9, 0) + (rim - player.position).normalized() * Vector3(0.3, 0, 0.3)
+	var away := (rim - from) * Vector3(1, 0, 1)
+	away = away.normalized()
+	var to := rim + Vector3(0, 0.12, 0)
+	if not good:
+		to += away * (0.3 if long else -0.3) + Vector3(0, 0.05, 0)
+	var ball := Person.Items.build("篮球")
+	place.add_child(ball)
+	me.take("")
+	var arc := func(a: Vector3, b: Vector3, h: float, t: float): ball.position = a.lerp(b, t) + Vector3(0, 4.0 * h * t * (1.0 - t), 0)
+	var tw := create_tween()
+	tw.tween_method(func(t: float): arc.call(from, to, 1.1, t), 0.0, 1.0, 0.75)
+	if good:   # 穿过网掉下来
+		tw.tween_method(func(t: float): arc.call(to, Vector3(to.x, 0.12, to.z) - away * 0.2, 0.0, t), 0.0, 1.0, 0.35)
+	else:   # 弹出去
+		var out := to - away * (1.6 if long else 0.9) + Vector3(randf_range(-0.6, 0.6), 0, 0)
+		tw.tween_method(func(t: float): arc.call(to, Vector3(out.x, 0.12, out.z), 0.5, t), 0.0, 1.0, 0.5)
+	await tw.finished
+	await get_tree().create_timer(0.25).timeout
+	ball.queue_free()
+	me.take("篮球")
 
 
 # 剧本里的位置：地图的 marks，或者某个人
@@ -1997,5 +2037,10 @@ func _screenshot_event(id: String, dir: String) -> void:
 				ui._pick(mini(choice, ui._choice_buttons.size() - 1))
 			else:
 				ui.advance()
+		elif ui.overlay_open():   # 小游戏：截一张，按一下
+			await RenderingServer.frame_post_draw
+			get_viewport().get_texture().get_image().save_png(dir.path_join("%s_%03d.png" % [id, n]))
+			n += 1
+			ui.auto_press()
 	print("%s：%d 张" % [id, n])
 	get_tree().quit()

@@ -1709,6 +1709,95 @@ func _leave(node: Control) -> void:
 	_close_overlay()
 
 
+# ---------- 小游戏：罚球（剧本 > 罚球 10）----------
+# 红线在条上来回走，走到藏青那一段里按空格（或点屏幕）出手。返回进了几个
+# on_shot(进没进, 是不是用力大了)：画面上把球投出去，播完再往下
+func free_throw(shots: int, on_shot := Callable()) -> int:
+	var bg := Control.new()
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	var card := PanelContainer.new()
+	card.add_theme_stylebox_override("panel", _sheet(PAPER, SLANT))
+	card.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	card.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	card.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	card.offset_bottom = -60
+	bg.add_child(card)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 12)
+	card.add_child(v)
+	var head := _label("", 22, INK)
+	_bold(head)
+	v.add_child(head)
+	var s := {"t": 0.0, "dir": 1.0, "speed": 1.0, "z": 0.5, "w": 0.16, "frozen": true, "shoot": false}
+	var bar := Control.new()
+	bar.custom_minimum_size = Vector2(560, 34)
+	bar.draw.connect(func():
+		var w := bar.size.x
+		var h := bar.size.y
+		bar.draw_rect(Rect2(0, 0, w, h), DESK)
+		bar.draw_rect(Rect2((s.z - s.w * 0.9) * w, 0, s.w * 1.8 * w, h), PALE)   # 擦边：一半一半
+		bar.draw_rect(Rect2((s.z - s.w * 0.5) * w, 0, s.w * w, h), INK)
+		bar.draw_rect(Rect2(0, 0, w, h), RULE, false, 2.0)
+		bar.draw_rect(Rect2(s.t * w - 3, -6, 6, h + 12), RED))
+	v.add_child(bar)
+	var said := _label("", 20, INK_DIM)
+	v.add_child(said)
+	bg.gui_input.connect(func(e: InputEvent):
+		if (e is InputEventMouseButton or e is InputEventScreenTouch) and e.pressed:
+			s.shoot = true)
+	for c in [card, v, head, bar, said]:   # 点在卡片、横条上也算（只有底下的 bg 接点击）
+		c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_open_overlay(bg, func(key: Key):
+		if key in [KEY_SPACE, KEY_ENTER, KEY_KP_ENTER, KEY_F]:
+			s.shoot = true)
+	var made := 0
+	for i in shots:
+		head.text = "罚球　第 %d / %d 个　　进了 %d 个" % [i + 1, shots, made]
+		said.text = "红线走到藏青那一段，按空格或点一下屏幕出手"
+		said.add_theme_color_override("font_color", INK_DIM)
+		s.w = lerpf(0.17, 0.1, float(i) / maxf(shots - 1, 1))
+		s.z = randf_range(0.2 + s.w, 0.8 - s.w)
+		s.speed = 0.9 + 0.07 * i
+		s.t = 0.0
+		s.dir = 1.0
+		s.shoot = false
+		while not s.shoot:
+			s.t += s.dir * s.speed * get_process_delta_time()
+			if s.t > 1.0 or s.t < 0.0:
+				s.dir = -s.dir
+				s.t = clampf(s.t, 0.0, 1.0)
+			bar.queue_redraw()
+			await get_tree().process_frame
+		var off: float = absf(s.t - s.z) / (s.w * 0.5)   # 1 以内是藏青那一段
+		var line := ""
+		if off <= 0.4:
+			line = "空心，进了。"
+		elif off <= 1.0:
+			line = "进了。"
+		elif off <= 1.8 and randf() < 0.5:
+			line = "在筐上转了两圈，掉进去了。"
+			off = 0.0
+		elif off <= 1.8:
+			line = "砸在筐沿上，弹出来了。"
+		elif s.t > s.z:
+			line = "太大力了，砸在篮板上面。"
+		else:
+			line = "太轻了，连筐都没碰到。"
+		said.text = "……"
+		if on_shot.is_valid():
+			await on_shot.call(off <= 1.0, s.t > s.z)
+		if off <= 1.0:
+			made += 1
+		said.text = line
+		said.add_theme_color_override("font_color", RED if off <= 1.0 else INK)
+		head.text = "罚球　第 %d / %d 个　　进了 %d 个" % [i + 1, shots, made]
+		await get_tree().create_timer(0.6).timeout
+	said.text = "%d 个进了 %d 个。" % [shots, made]
+	await get_tree().create_timer(1.2).timeout
+	await _leave(bg)
+	return made
+
+
 # ---------- 存档、读档 ----------
 signal _slots_done(index: int)
 

@@ -128,6 +128,8 @@ func _collect(nodes: Array, out: Dictionary) -> void:
 			_collect(n.body, out)
 		elif n.k == "cmd":
 			out.cmds.append(n)
+			if n.name == "罚球":   # 小游戏投得好会设 shotGood（main.gd）
+				out.flags["shotGood"] = true
 		for e in fxs:
 			if e.op == "flag":
 				out.flags[e.name] = true
@@ -208,7 +210,7 @@ func _check_invite(story, m: Dictionary) -> void:
 # 每个过场指令需要几个参数（第一个总是人，路人/音乐/等待 除外）
 const CMDS := {"镜头": 1, "等待": 0, "音乐": 0, "黑屏": 0, "亮屏": 0, "路人": 1, "全景": 0, "操控": 2, "藏": 1,
 	"站": 2, "走": 2, "跑": 2, "看": 2, "动作": 2, "特写": 1, "背影": 1, "双人": 2, "过肩": 1,
-	"拿": 2, "表情": 2, "烟花": 1, "灯": 1, "地点": 1, "天色": 1}
+	"拿": 2, "表情": 2, "烟花": 1, "灯": 1, "地点": 1, "天色": 1, "罚球": 0}
 
 
 # 照着剧本走一遍：选项的每一支都从同样的站位开始走
@@ -512,7 +514,7 @@ func _walk_through(ev: Dictionary, cmds: Array, node: Node3D) -> void:
 		if c.args.size() < CMDS[c.name]:
 			_ok(false, "%s > %s 后面写少了" % [where, c.name])
 			continue
-		if c.name in ["等待", "音乐", "黑屏", "亮屏", "全景", "镜头"]:
+		if c.name in ["等待", "音乐", "黑屏", "亮屏", "全景", "镜头", "罚球"]:
 			continue
 		if c.name == "路人":
 			_ok(c.args[0] in ["来", "走"], "%s 写成 > 路人 来 或 > 路人 走" % where)
@@ -535,6 +537,8 @@ func _walk_through(ev: Dictionary, cmds: Array, node: Node3D) -> void:
 			_ok(false, "%s > 地点 只能写在最外层（不能在选项、? 条件块里）" % where)
 			continue
 		_ok(who_ok.call(c.args[0]), "%s %s 不在这个事件的 人物 里" % [where, c.args[0]])
+		if c.name == "过肩":
+			_ok(Cast.person_id(c.args[0]) != "me", "%s > 过肩 要写对面那个人（从你肩后看 TA），不能写 我" % where)
 		if c.name == "双人":
 			_ok(who_ok.call(c.args[1]), "%s %s 不在这个事件的 人物 里" % [where, c.args[1]])
 		if c.name == "拿":
