@@ -824,11 +824,11 @@ func _spawn_extras(data: Dictionary) -> void:
 	if key == _extras_key and extras.all(func(n): return is_instance_valid(n)):
 		return   # 同一个地方同一个时段，路人不用重来
 	_extras_key = key
-	var list: Array = []
+	var list: Array = data.get("staff", []).duplicate()   # 店员一直在
 	if state.weekday() < 5 and state.slot < 2:
-		list = data.get("extras", [])
+		list += data.get("extras", [])
 	elif state.weekday() >= 5 and state.slot == 1:
-		list = data.get("weekend_extras", [])
+		list += data.get("weekend_extras", [])
 	_set_extras(list)
 
 
@@ -850,7 +850,7 @@ func _set_extras(list: Array) -> void:
 		cs.position.y = 0.8
 		body.add_child(cs)
 		var look := Person.new()
-		look.setup("", font, _outfit(e.m))
+		look.setup("", font, e.m + "_casual" if e.get("casual", false) else _outfit(e.m))
 		look.sitting = e.get("sit", false)
 		body.add_child(look)
 		place.add_child(body)
@@ -1424,11 +1424,12 @@ func run_command(name: String, args: Array) -> void:
 			# > 路人 来 晚会：换成地图 crowds 里写好的那一群人（人多的大场面）。
 			# 平时这个时段没有路人（晚上、周末）的，剧本叫了也照平时的样子请过来
 			var data: Dictionary = Places.PLACES[state.loc]
+			var staff: Array = data.get("staff", [])   # 店员排在最前面，不跟着路人来去
 			if args.size() > 1:
-				_set_extras(data.crowds[args[1]])
-			elif args[0] == "来" and extras.is_empty():
-				_set_extras(data.get("extras", []))
-			for n in extras:
+				_set_extras(staff + data.crowds[args[1]])
+			elif args[0] == "来" and extras.size() <= staff.size():
+				_set_extras(staff + data.get("extras", []))
+			for n in extras.slice(staff.size()):
 				n.visible = args[0] == "来"
 			_extras_key = ""   # 事件播完 refresh 时，路人换回平时这个时段的那一批（不管剧本开头是不是指令）
 		"拿":

@@ -242,7 +242,8 @@ func _palm_normal(side: String) -> Vector3:
 
 
 # 手里的东西跟着手走。两只手捧着：托在手上（底下贴着手指，不穿过手）；本子、清单这种扁的斜着拿，下沿搭在手上。
-# 杯子、瓶子单手握着，杯身贴着手心。坐在桌子前就放桌上。杯子什么时候都是正着的
+# 杯子、瓶子单手握着，杯身贴着手心；坐着、前面没桌子就两只手捧着。坐在桌子前就放桌上（扁的压在手底下，别的放在右手外边，不压着手）。
+# 杯子什么时候都是正着的
 func _place_item() -> void:
 	var held := _cur in ["hold", "sit_hold", "down"]
 	var book := Items.BOOKS.has(_item_name)
@@ -262,9 +263,13 @@ func _place_item() -> void:
 		at = _palm("R") + _palm_normal("R") * (Items.CUPS[_item_name] - 0.03)
 	elif _cur == "sit_desk":
 		var tall := 0.0
+		var half := 0.0
 		for m in _item.find_children("*", "MeshInstance3D", true, false):
-			tall = maxf(tall, (_item.global_transform.affine_inverse() * m.global_transform * m.get_aabb()).position.y * -1)
-		at = global_position + global_basis * Vector3(0.0 if flat else 0.04, 0, 0.42) + Vector3.UP * (0.765 + (0.0 if flat else tall))
+			var box: AABB = _item.global_transform.affine_inverse() * m.global_transform * m.get_aabb()
+			tall = maxf(tall, -box.position.y)
+			half = maxf(half, maxf(-box.position.x, box.end.x))
+		# 手搭在桌上身前 0.4 米、左右各 0.07 米（手宽到 0.12）；杯子、饭盒放在右手外边
+		at = global_position + global_basis * Vector3(0.0 if flat else -(0.13 + half), 0, 0.42) + Vector3.UP * (0.765 + (0.0 if flat else tall))
 		tilt = PI / 2 if flat else 0.0
 	if book:
 		_item.get_node("open").visible = held or _cur == "sit_desk"
@@ -286,7 +291,8 @@ func _process(delta: float) -> void:
 	var both: bool = _item != null and Items.ITEMS[_item_name] == "both"
 	if sitting or (pose == "sit" and sp <= 0.15):
 		var seat := _seat()
-		_play("sit_hold" if both and seat == "sit" else seat)
+		var cup := _item != null and Items.CUPS.has(_item_name)   # 坐着拿杯子：手放腿上会穿过杯子，改成两只手捧着
+		_play("sit_hold" if (both or cup) and seat == "sit" else seat)
 	elif sp > 2.4:
 		_play("run", 0.15)
 		speed_scale = sp / RUN_SPEED

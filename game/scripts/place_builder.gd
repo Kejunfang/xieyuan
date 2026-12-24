@@ -151,7 +151,9 @@ static func build(map: String, font: Font, left := 0, slot := 0) -> Node3D:
 					for i in 7:
 						b.box(Vector3(bs.x * 0.9, 0.03, 0.4), Vector3(x, 0.03, z - bs.z / 2 + 0.4 + i * 0.75), Color("#e8e4da"), false)
 				top = y + bs.y
-				if solid and y < 1.2:
+				if p.get("wall", false):
+					_shape(walls, bs, xf.origin, r, false)   # 像墙一样，人和镜头都挡（店铺的隔墙、店里的天花板）
+				elif solid and y < 1.2:
 					_shape(props, Vector3(fp.size.x, y + bs.y, fp.size.y), Vector3(fp.get_center().x, (y + bs.y) / 2, fp.get_center().y))
 				elif top > 0.3:
 					_shape(sight, Vector3(fp.size.x, bs.y, fp.size.y), Vector3(fp.get_center().x, y + bs.y / 2, fp.get_center().y), 0.0, false)
@@ -205,11 +207,7 @@ static func build(map: String, font: Font, left := 0, slot := 0) -> Node3D:
 			"decor":
 				_decor(b, root, font, p)
 			"gate":
-				top = 0.4
-				b.box(Vector3(p.w, 0.03, p.d), Vector3(x, 0.015, z), Color("#ffd166"), false, 0.9)
-				var gl := _sign(font, "→ " + p.label, 36, Color("#ffd166"))
-				gl.position = Vector3(x, 1.6, z)
-				root.add_child(gl)
+				top = 1.6   # 只是一块能按"进入"的地方（小区门、商场门、教学楼门口），门和楼在 places.gd 里另外搭；▼ 浮在头顶高度
 			"shop":
 				top = 2.0
 				_shop(b, props, root, font, p, rng)
