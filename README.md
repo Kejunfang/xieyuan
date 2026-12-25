@@ -11,6 +11,7 @@
 ![Godot](https://img.shields.io/badge/Godot-4.8-478cbf?logo=godotengine&logoColor=white)
 ![平台](https://img.shields.io/badge/%E5%B9%B3%E5%8F%B0-Web%20%7C%20Windows%20%7C%20Android-2b3356)
 ![游戏时长](https://img.shields.io/badge/%E6%B8%B8%E6%88%8F%E6%97%B6%E9%95%BF-2--3%20%E5%B0%8F%E6%97%B6-2b3356)
+![License](https://img.shields.io/badge/License-MIT-2b3356)
 
 </div>
 
@@ -234,7 +235,7 @@ godot --headless --path game -s res://tests/run_tests.gd
 
 - 授权文件在 [`game/assets/models/kenney/`](game/assets/models/kenney/)、[`game/assets/models/kaykit/`](game/assets/models/kaykit/) 和 [`game/assets/fonts/OFL.txt`](game/assets/fonts/OFL.txt)。
 - 20 首背景音乐先用 `tools/prepare_music.py` 统一响度、接好循环并转成 Ogg；每首的用途与 prompt 见 [`docs/ideas/bgm.md`](docs/ideas/bgm.md)。
-- **开源许可**：仓库目前没有单独的 `LICENSE` 文件。游戏代码、剧本与原创素材的版权归作者所有；第三方素材按各自的授权使用。想转载、复用或二次发布，请先联系作者。
+- **开源许可**：项目采用 [MIT License](LICENSE)（Copyright (c) 2026 Zhang JunYi）。第三方素材按各自的授权使用，见上表。
 
 ## 说明与限制
 
