@@ -68,6 +68,7 @@ func _run() -> void:
 
 	print("2. 引用检查")
 	_check_refs(story)
+	_check_dark_end(story)
 
 	print("3. 守初衷：小满对你 只在三人事件或照周野提示做的事件里上涨")
 	for ev in story.events:
@@ -133,6 +134,33 @@ func _collect(nodes: Array, out: Dictionary) -> void:
 		for e in fxs:
 			if e.op == "flag":
 				out.flags[e.name] = true
+
+
+# 黑着屏播完、又不结束这个时段的话，玩家接着在黑屏里走，看着像卡死了（第 1 天毕业典礼）。
+# 只有紧接着播、一开头先 > 亮屏 的固定剧情（之后：这一个）可以黑着交过去
+func _check_dark_end(story) -> void:
+	for ev in story.events:
+		if ev.type == "尾声":   # 尾声一段接一段，每段前面自己会黑屏、亮屏
+			continue
+		var out := {"flags": {}, "conds": [], "cmds": []}
+		_collect(ev.body, out)
+		var last := ""
+		for c in out.cmds:
+			if c.name in ["黑屏", "亮屏"]:
+				last = c.name
+		if last != "黑屏" or out.flags.has("结束时段") or out.flags.has("到晚上") or out.flags.has("结局"):
+			continue
+		var handed: bool = story.events.any(func(e): return ev.id in e.after and _lights_up(e))
+		_ok(handed, "%s:%d %s 播完屏幕还是黑的，玩家会在黑屏里接着走。结尾加 > 亮屏，或者 [标记 结束时段]" % [ev.file, ev.line, ev.id])
+
+
+func _lights_up(ev: Dictionary) -> bool:
+	for n in ev.body:
+		if n.k == "line":
+			return false
+		if n.k == "cmd" and n.name == "亮屏":
+			return true
+	return false
 
 
 func _check_refs(story) -> void:
