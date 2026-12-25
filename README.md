@@ -27,6 +27,7 @@
 
 **<https://kejunfang.github.io/xieyuan/>**
 
+- 安卓手机也可以下载 [GitHub Release v1.0 的 APK](https://github.com/Kejunfang/xieyuan/releases/tag/v1.0)。
 - 手机、平板请横屏；电脑浏览器也能玩。
 - 第一次打开要下载引擎和数据包；背景音乐不打进数据包，而是按需逐首下载，请稍等片刻。
 - 存档和设置保存在浏览器本地。无痕模式等存不住档的浏览器，游戏里会提醒你。
@@ -120,7 +121,7 @@ godot --path game
 | `Windows` | Windows 桌面 | `build/windows/graduation30.exe` |
 | `Android` | Android（arm64-v8a） | `build/android/xieyuan.apk` |
 
-`build/` 不提交；仓库也不附带导出的 APK / EXE。
+`build/` 不提交；源码树里也没有导出的 APK / EXE（Android 安装包放在 [Releases](https://github.com/Kejunfang/xieyuan/releases)，目前没有发布 Windows EXE）。
 
 ### 网页版
 
@@ -239,7 +240,7 @@ godot --headless --path game -s res://tests/run_tests.gd
 
 - 只做男生视角，没有女生视角；没有 iOS 原生版，iPhone / iPad 请玩网页版。
 - 网页版存档存在浏览器本地，换设备或清站点数据不会同步。
-- 仓库不带导出的 APK / EXE；Android 导出预设已配好，导出需要本机装 Android SDK 和 Godot 导出模板。
+- 源码树不带导出的 APK / EXE；Android 安装包请在 [Releases](https://github.com/Kejunfang/xieyuan/releases) 下载，Android 导出预设已配好，自己导出需要本机装 Android SDK 和 Godot 导出模板。
 - `build/`、根目录 `assets/`、`tools/vroid/` 不提交（见 [`.gitignore`](.gitignore)）。`build/` 是导出产物，另外两个是素材原件，运行游戏不需要。
 
 玩到 bug、有想法，或者发现文档和游戏对不上：欢迎去 [Issues](https://github.com/Kejunfang/xieyuan/issues) 说一声。
