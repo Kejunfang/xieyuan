@@ -128,15 +128,17 @@
 - 第二周（三模、体检、篮球赛、范文、奶茶赌约、医院）、第三周（晚会分组、做灯塔、彩排夜）、转折点（晚会：礼堂 → 后台楼梯玩家改为操控周野 → 天台烟花）、第 11 天选路线、帮忙 / 阻挠 / 退出三条线、毕业照、毕业典礼、三个结局（`game/story/02`～`06`、`13`）
 - 同学恋爱线：转折以后听雨或苏晚，三条路线都能走，第 1 天典礼后她说出来，答应了接"那个暑假"两段尾声（`game/story/21_恋爱线.txt`）
 - 日常同行每段 10～15 句，转折前小满 12 种、周野 8 种，转折后每条路线每人两种；闲聊按天、按地点补满，兜底的那句最后才说。转折后原来空着的几个时段（第 10 天早上、第 7 天晚上、第 4 天晚上、第 3 天早上和晚上）补了同学的事件
-- 自动存档、全部背景音乐（20 首，按地点、时段和剧情切换）、网页导出（不需要多线程，GitHub Pages 能用）
+- 自动存档、全部背景音乐（20 首，按地点、时段和剧情切换）、网页导出（不需要多线程，GitHub Pages 能用；音乐不打进数据包，放到哪首才下载哪首，开始前要下的是数据包 49MB + 引擎 32MB，服务器压缩后引擎约 10MB）
 
 **还没有的**
-- 安卓导出、部署、手机真机测试
-- 网页版太大（2026-12-24 导出的数据包 85MB + 引擎 32MB），部署前要压
+- 安卓 APK（导出预设已经加好，还差 Godot 的安卓导出模板和 Android SDK Build-Tools 36.1.0）
+- 部署（仓库公开后跑 `sh tools/deploy_web.sh`）、手机真机测试、国内能不能打开
 
 **怎么玩和改**
 - 电脑：用 Godot 4.8 打开 `game/` 文件夹，按 F5
-- 网页版：`/Applications/Godot.app/Contents/MacOS/Godot --headless --path game --export-release Web`，然后 `cd build/web && python3 -m http.server 8000`，手机连同一个 Wi‑Fi 打开 `http://电脑的IP:8000`
+- 网页版：`sh tools/export_web.sh`（导出，再把音乐复制到 `build/web/music/`），然后 `cd build/web && python3 -m http.server 8000`，手机连同一个 Wi‑Fi 打开 `http://电脑的IP:8000`
+- 发布网页版：`sh tools/deploy_web.sh`（导出后整个推到 gh-pages 分支）
+- 安卓：`ANDROID_HOME=~/Library/Android/sdk JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home" /Applications/Godot.app/Contents/MacOS/Godot --headless --path game --export-debug Android ../build/android/xieyuan.apk`
 - 网址后面加 `?debug`，结局画面会显示隐藏数值
 - 改台词：`game/story/`（说明见 `game/story/怎么改.md`）
 - 改地图：`game/scripts/places.gd`（文件开头有说明）
@@ -171,7 +173,8 @@
 
 ## 下一步
 
-1. 我试玩第五阶段，点头后合并进 main
-2. 网页版压小体积
-3. 安卓导出（装好 Android Studio 以后）
-4. 部署 GitHub Pages（公开仓库前先备份不提交的素材），朋友试手机操作和国内访问
+第五阶段试玩完，2026-12-25 合并进 main；网页版的音乐改成单独下载，数据包从 85MB 降到 49MB。
+
+1. 装 Godot 的安卓导出模板和 Build-Tools 36.1.0，导出 APK
+2. 备份不提交的素材（根目录 `assets/`、`tools/vroid/`），公开仓库，Settings → Pages 选 gh-pages 分支，跑 `sh tools/deploy_web.sh`
+3. 朋友试手机操作和国内访问
